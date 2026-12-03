@@ -1,8 +1,6 @@
 services:
   dts-learning-intelligence:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hoangkhoi2k4}/dts-learning-intelligence:latest
     container_name: dts-learning-intelligence
     restart: unless-stopped
     ports:
@@ -13,7 +11,7 @@ services:
       - DB_PORT=5434
       - DB_NAME=dts_learning_intelligence
       - DB_USERNAME=postgres
-      - DB_PASSWORD=K59Ptl*100504
+      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - DTS_KAFKA_ENABLED=true
       - DTS_KAFKA_TOPICS_LEARNING_PROGRESS=dts.practice.learning-progress.v1
