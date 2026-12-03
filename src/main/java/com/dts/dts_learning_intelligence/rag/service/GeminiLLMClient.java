@@ -131,11 +131,18 @@ public class GeminiLLMClient {
         }
     }
 
-    private GeminiGenerationResult parseGeminiResponse(String responseJson) {
+    GeminiGenerationResult parseGeminiResponse(String responseJson) {
         try {
             JsonNode root = objectMapper.readTree(responseJson);
-            JsonNode candidate = root.path("candidates").get(0);
-            String text = candidate.path("content").path("parts").get(0).path("text").asText();
+            JsonNode candidatesNode = root.path("candidates");
+            if (!candidatesNode.isArray() || candidatesNode.isEmpty()) {
+                throw new IllegalStateException("Gemini không trả về candidate hợp lệ (có thể bị chặn bởi bộ lọc an toàn).");
+            }
+            JsonNode partsNode = candidatesNode.get(0).path("content").path("parts");
+            if (!partsNode.isArray() || partsNode.isEmpty()) {
+                throw new IllegalStateException("Gemini trả về nội dung rỗng.");
+            }
+            String text = partsNode.get(0).path("text").asText("");
 
             JsonNode usageNode = root.path("usageMetadata");
             int promptTokens = usageNode.path("promptTokenCount").asInt(0);

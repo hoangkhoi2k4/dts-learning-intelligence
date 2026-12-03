@@ -3,10 +3,11 @@ package com.dts.dts_learning_intelligence.rag.service;
 import com.dts.dts_learning_intelligence.rag.dto.QuestionDetailDto;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariDataSource;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.Optional;
 @Slf4j
 public class PracticeQuestionLookupService {
 
+    private final HikariDataSource practiceDataSource;
     private final JdbcTemplate practiceJdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -30,12 +32,25 @@ public class PracticeQuestionLookupService {
             @Value("${DB_PASSWORD:K59Ptl*100504}") String password,
             ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
-        DriverManagerDataSource dataSource = new DriverManagerDataSource();
+        HikariDataSource dataSource = new HikariDataSource();
         dataSource.setDriverClassName("org.postgresql.Driver");
-        dataSource.setUrl(String.format("jdbc:postgresql://%s:%s/dts_practice", host, port));
+        dataSource.setJdbcUrl(String.format("jdbc:postgresql://%s:%s/dts_practice", host, port));
         dataSource.setUsername(username);
         dataSource.setPassword(password);
+        dataSource.setMaximumPoolSize(3);
+        dataSource.setMinimumIdle(0);
+        dataSource.setConnectionTimeout(3000);
+        dataSource.setIdleTimeout(60000);
+        dataSource.setPoolName("dts-practice-lookup-pool");
+        this.practiceDataSource = dataSource;
         this.practiceJdbcTemplate = new JdbcTemplate(dataSource);
+    }
+
+    @PreDestroy
+    public void closePool() {
+        if (!practiceDataSource.isClosed()) {
+            practiceDataSource.close();
+        }
     }
 
     public Optional<QuestionDetailDto> findQuestionDetail(Integer questionId) {

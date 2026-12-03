@@ -20,6 +20,7 @@ public class ScoredDocumentDto {
     private String point;
     private String content;
     private Object metadata;
+    private String validityStatus;
     private double rrfScore;
     private Integer vectorRank;
     private Integer keywordRank;

@@ -1,0 +1,137 @@
+package com.dts.dts_learning_intelligence.rag.service;
+
+import com.dts.dts_learning_intelligence.rag.dto.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class RAGOrchestrationServiceTest {
+
+    @Mock
+    private TokenQuotaGuardService quotaGuardService;
+    @Mock
+    private DTSContextAdapterService contextAdapterService;
+    @Mock
+    private PracticeQuestionLookupService questionLookupService;
+    @Mock
+    private HybridSearchService hybridSearchService;
+    @Mock
+    private GeminiLLMClient geminiLLMClient;
+    @Mock
+    private CitationValidatorService citationValidatorService;
+
+    private RAGOrchestrationService orchestrationService;
+
+    @BeforeEach
+    void setUp() {
+        orchestrationService = new RAGOrchestrationService(
+                quotaGuardService,
+                contextAdapterService,
+                questionLookupService,
+                hybridSearchService,
+                geminiLLMClient,
+                citationValidatorService
+        );
+    }
+
+    @Test
+    @DisplayName("THEORY_QUESTION đưa từ khóa từ nội dung câu hỏi thi vào truy vấn tìm kiếm")
+    void theoryQuestionIncludesQuestionTextKeywordsInSearchQuery() {
+        UUID userId = UUID.randomUUID();
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Tại sao câu hỏi này tôi lại chọn sai?")
+                .contextType("THEORY_QUESTION")
+                .contextRefId("15")
+                .licenseClass("B")
+                .build();
+
+        QuestionDetailDto detail = QuestionDetailDto.builder()
+                .questionId(15)
+                .questionText("Xe gắn máy tham gia giao thông trong khu vực đông dân cư chạy tốc độ tối đa bao nhiêu?")
+                .correctAnswer("40 km/h")
+                .options(List.of())
+                .build();
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("36/2024/QH15")
+                .article("12")
+                .content("Tốc độ và khoảng cách an toàn...")
+                .build();
+
+        when(questionLookupService.findQuestionDetail(15)).thenReturn(Optional.of(detail));
+        when(contextAdapterService.extractSearchKeywords("THEORY_QUESTION", "15")).thenReturn("tốc độ");
+        when(hybridSearchService.search(anyString(), isNull(), eq(3))).thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
+                GeminiGenerationResult.builder()
+                        .answerText("Theo Điều 12 Luật 36/2024/QH15...")
+                        .totalTokens(250)
+                        .isFallback(false)
+                        .build()
+        );
+        when(citationValidatorService.hasValidCitations(anyString(), anyList())).thenReturn(true);
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(29);
+
+        RAGChatResponseDto response = orchestrationService.processChat(userId, request);
+
+        ArgumentCaptor<String> queryCaptor = ArgumentCaptor.forClass(String.class);
+        verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(3));
+        String formulatedQuery = queryCaptor.getValue();
+
+        assertTrue(formulatedQuery.contains("gắn máy"));
+        assertTrue(formulatedQuery.contains("tốc độ"));
+        assertFalse(response.isFallback());
+        verify(quotaGuardService).recordUsage(userId, 250);
+    }
+
+    @Test
+    @DisplayName("Không trừ lượt hỏi trong ngày khi kết quả là fallback")
+    void skipsQuotaDeductionWhenFallbackOccurs() {
+        UUID userId = UUID.randomUUID();
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Nồng độ cồn xe máy phạt bao nhiêu?")
+                .contextType("GENERAL")
+                .build();
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("100/2019/NĐ-CP")
+                .article("6")
+                .content("Phạt tiền...")
+                .build();
+
+        when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
+        when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
+        when(hybridSearchService.search(anyString(), isNull(), eq(3))).thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
+                GeminiGenerationResult.builder()
+                        .answerText("Fallback text")
+                        .totalTokens(0)
+                        .isFallback(true)
+                        .build()
+        );
+        when(citationValidatorService.hasValidCitations(anyString(), anyList())).thenReturn(false);
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(30);
+
+        RAGChatResponseDto response = orchestrationService.processChat(userId, request);
+
+        assertTrue(response.isFallback());
+        assertEquals(30, response.getRemainingDailyQueries());
+        verify(quotaGuardService, never()).recordUsage(any(), anyInt());
+    }
+}

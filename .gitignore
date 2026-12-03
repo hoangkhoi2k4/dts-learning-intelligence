@@ -34,3 +34,11 @@ build/
 
 # Docker archive
 *.tar
+
+### Python & Legal Preprocessing ###
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+scripts/legal_preprocessing/output/
+scripts/legal_preprocessing/models/

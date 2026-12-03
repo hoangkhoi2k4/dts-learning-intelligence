@@ -15,7 +15,7 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
     List<LegalKnowledgeChunk> findByValidityStatus(String validityStatus);
 
     @Query(value = """
-            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, embedding, validity_status, created_at
+            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, NULL AS embedding, validity_status, created_at
             FROM legal_knowledge_chunk
             WHERE validity_status = 'VALID'
               AND embedding IS NOT NULL
@@ -25,7 +25,7 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
     List<LegalKnowledgeChunk> searchSimilarVectors(@Param("queryVector") String queryVector, @Param("topK") int topK);
 
     @Query(value = """
-            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, embedding, validity_status, created_at
+            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, NULL AS embedding, validity_status, created_at
             FROM legal_knowledge_chunk
             WHERE validity_status = 'VALID'
               AND (

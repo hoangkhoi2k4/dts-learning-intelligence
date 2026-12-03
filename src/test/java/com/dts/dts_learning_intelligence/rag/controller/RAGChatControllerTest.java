@@ -1,13 +1,14 @@
 package com.dts.dts_learning_intelligence.rag.controller;
 
+import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatResponseDto;
 import com.dts.dts_learning_intelligence.rag.service.RAGOrchestrationService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
@@ -30,8 +31,16 @@ class RAGChatControllerTest {
     @Mock
     private TokenQuotaGuardService quotaGuardService;
 
-    @InjectMocks
+    private RAGProperties ragProperties;
     private RAGChatController controller;
+
+    @BeforeEach
+    void setUp() {
+        ragProperties = new RAGProperties();
+        ragProperties.getTokenLimits().setDailyMaxQueries(50);
+        ragProperties.getTokenLimits().setRateLimitPerMinute(8);
+        controller = new RAGChatController(orchestrationService, quotaGuardService, ragProperties);
+    }
 
     @Test
     @DisplayName("Gửi câu hỏi hợp lệ trả về kết quả 200 OK kèm trích dẫn và quota")
@@ -66,8 +75,8 @@ class RAGChatControllerTest {
     }
 
     @Test
-    @DisplayName("Kiểm tra endpoint tra cứu hạn ngạch quota của học viên")
-    void testGetQuota() {
+    @DisplayName("Endpoint /quota trả về đúng giới hạn cấu hình từ RAGProperties")
+    void testGetQuotaReadsFromProperties() {
         UUID userId = UUID.randomUUID();
         when(quotaGuardService.getRemainingQueries(userId)).thenReturn(25);
 
@@ -76,6 +85,7 @@ class RAGChatControllerTest {
         assertNotNull(responseEntity);
         assertEquals(200, responseEntity.getStatusCode().value());
         assertEquals(25, responseEntity.getBody().get("remainingDailyQueries"));
-        assertEquals(30, responseEntity.getBody().get("maxDailyQueries"));
+        assertEquals(50, responseEntity.getBody().get("maxDailyQueries"));
+        assertEquals(8, responseEntity.getBody().get("rateLimitPerMinute"));
     }
 }

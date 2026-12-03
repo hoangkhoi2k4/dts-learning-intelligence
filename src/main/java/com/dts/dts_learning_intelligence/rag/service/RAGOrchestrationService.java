@@ -45,11 +45,18 @@ public class RAGOrchestrationService {
                 request.getContextType(),
                 request.getContextRefId()
         );
+        String questionSearchKeywords = (questionDetail != null && questionDetail.getQuestionText() != null)
+                ? VietnameseQueryCleaner.clean(questionDetail.getQuestionText()).rawKeywords()
+                : "";
 
-        // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (kết hợp câu hỏi học viên + từ khóa ngữ cảnh)
-        String effectiveSearchQuery = buildEffectiveSearchQuery(request.getMessage(), contextSearchKeywords);
-        log.info("RAG search query formulated: '{}' (from raw message: '{}', context: '{}')",
-                effectiveSearchQuery, request.getMessage(), contextSearchKeywords);
+        // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (câu hỏi học viên + nội dung câu hỏi thi + từ khóa ngữ cảnh)
+        String effectiveSearchQuery = buildEffectiveSearchQuery(
+                request.getMessage(),
+                questionSearchKeywords,
+                contextSearchKeywords
+        );
+        log.info("RAG search query formulated: '{}' (from raw message: '{}', questionKeywords: '{}', context: '{}')",
+                effectiveSearchQuery, request.getMessage(), questionSearchKeywords, contextSearchKeywords);
 
         // 5. Tìm kiếm kết hợp Hybrid Search (Vector + Multi-Tier Full-Text Search + RRF)
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(effectiveSearchQuery, null, 3);
@@ -63,10 +70,19 @@ public class RAGOrchestrationService {
         );
 
         // 7. Hậu kiểm tra tính hợp lệ của trích dẫn nguồn
-        citationValidatorService.hasValidCitations(genResult.getAnswerText(), retrievedDocs);
+        boolean hasValidCitations = citationValidatorService.hasValidCitations(genResult.getAnswerText(), retrievedDocs);
+        if (!hasValidCitations && !retrievedDocs.isEmpty() && !genResult.isFallback()) {
+            log.warn("LLM response for user {} lacked explicit source citations despite {} retrieved docs.",
+                    userId, retrievedDocs.size());
+        }
 
-        // 8. Ghi nhận Token tiêu thụ thực tế vào DB
-        quotaGuardService.recordUsage(userId, genResult.getTotalTokens());
+        // 8. Ghi nhận Token tiêu thụ thực tế vào DB (không trừ lượt khi fallback hoặc không tìm thấy tài liệu)
+        if (!genResult.isFallback() && !retrievedDocs.isEmpty()) {
+            quotaGuardService.recordUsage(userId, genResult.getTotalTokens());
+        } else {
+            log.info("Skipping quota deduction for user {} (isFallback={}, retrievedDocs={})",
+                    userId, genResult.isFallback(), retrievedDocs.size());
+        }
         int remainingQueries = quotaGuardService.getRemainingQueries(userId);
 
         // 9. Tạo danh sách hành động gợi ý (Suggested Actions)
@@ -109,15 +125,27 @@ public class RAGOrchestrationService {
         );
     }
 
-    private String buildEffectiveSearchQuery(String userMessage, String contextKeywords) {
+    private String buildEffectiveSearchQuery(String userMessage, String questionKeywords, String contextKeywords) {
         String cleanedUser = VietnameseQueryCleaner.clean(userMessage).rawKeywords();
-        if (cleanedUser.isBlank()) {
-            return contextKeywords != null ? contextKeywords : "";
+        java.util.LinkedHashSet<String> mergedTokens = new java.util.LinkedHashSet<>();
+
+        for (String segment : List.of(
+                questionKeywords != null ? questionKeywords : "",
+                contextKeywords != null ? contextKeywords : "",
+                cleanedUser != null ? cleanedUser : ""
+        )) {
+            if (!segment.isBlank()) {
+                for (String token : segment.trim().split("\\s+")) {
+                    if (!token.isBlank()) {
+                        mergedTokens.add(token);
+                    }
+                    if (mergedTokens.size() >= 25) {
+                        return String.join(" ", mergedTokens);
+                    }
+                }
+            }
         }
-        if (contextKeywords != null && !contextKeywords.isBlank() && !cleanedUser.contains(contextKeywords)) {
-            return cleanedUser + " " + contextKeywords;
-        }
-        return cleanedUser;
+        return String.join(" ", mergedTokens);
     }
 
     private List<String> buildSuggestedActions(String contextType) {

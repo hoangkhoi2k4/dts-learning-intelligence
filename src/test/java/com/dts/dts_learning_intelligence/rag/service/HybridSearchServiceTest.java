@@ -91,6 +91,7 @@ class HybridSearchServiceTest {
                 .documentNumber("100/2019/NĐ-CP")
                 .article("5")
                 .clause("1")
+                .validityStatus("AMENDED")
                 .content("Phạt tiền từ 200.000 đến 400.000 đồng khi không có bảo hiểm")
                 .build();
 
@@ -105,5 +106,8 @@ class HybridSearchServiceTest {
         assertEquals(1, results.get(0).getKeywordRank());
         assertNull(results.get(0).getVectorRank());
         assertTrue(results.get(0).getRrfScore() > 0);
+
+        var sources = hybridSearchService.toSources(results);
+        assertEquals("AMENDED", sources.get(0).getValidityStatus());
     }
 }

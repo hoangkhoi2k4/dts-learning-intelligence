@@ -94,7 +94,7 @@ public class HybridSearchService {
                     .point(doc.getPoint())
                     .citation(doc.formatCitation())
                     .snippet(snippet)
-                    .validityStatus("VALID")
+                    .validityStatus(doc.getValidityStatus() != null ? doc.getValidityStatus() : "VALID")
                     .build());
         }
         return sources;
@@ -111,6 +111,7 @@ public class HybridSearchService {
                 .point(chunk.getPoint())
                 .content(chunk.getContent())
                 .metadata(chunk.getMetadata())
+                .validityStatus(chunk.getValidityStatus())
                 .rrfScore(0.0)
                 .build();
     }

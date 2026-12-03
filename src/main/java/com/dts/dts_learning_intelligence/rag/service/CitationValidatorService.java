@@ -28,14 +28,13 @@ public class CitationValidatorService {
             }
             // Hoặc kiểm tra "Điều X"
             if (doc.getArticle() != null && !doc.getArticle().isBlank()) {
-                String articlePattern = "điều " + doc.getArticle();
+                String articlePattern = "điều " + doc.getArticle().trim().toLowerCase();
                 if (lowerAnswer.contains(articlePattern)) {
                     return true;
                 }
             }
         }
 
-        // Mặc định cho phép nếu câu trả lời thể hiện dạng giải thích tổng quan từ tài liệu
-        return true;
+        return false;
     }
 }

@@ -1,5 +1,6 @@
 package com.dts.dts_learning_intelligence.rag.controller;
 
+import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatResponseDto;
 import com.dts.dts_learning_intelligence.rag.service.RAGOrchestrationService;
@@ -19,6 +20,7 @@ public class RAGChatController {
 
     private final RAGOrchestrationService orchestrationService;
     private final TokenQuotaGuardService quotaGuardService;
+    private final RAGProperties ragProperties;
 
     @PostMapping("/chat")
     public ResponseEntity<RAGChatResponseDto> chat(
@@ -34,8 +36,8 @@ public class RAGChatController {
         return ResponseEntity.ok(Map.of(
                 "userId", userId,
                 "remainingDailyQueries", remaining,
-                "maxDailyQueries", 30,
-                "rateLimitPerMinute", 5
+                "maxDailyQueries", ragProperties.getTokenLimits().getDailyMaxQueries(),
+                "rateLimitPerMinute", ragProperties.getTokenLimits().getRateLimitPerMinute()
         ));
     }
 }

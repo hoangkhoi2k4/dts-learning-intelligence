@@ -35,6 +35,7 @@ class TokenQuotaGuardServiceTest {
         ragProperties = new RAGProperties();
         ragProperties.getTokenLimits().setRateLimitPerMinute(3); // Giả lập tối đa 3 câu/phút
         ragProperties.getTokenLimits().setDailyMaxQueries(10);   // Giả lập tối đa 10 câu/ngày
+        ragProperties.getTokenLimits().setDailyMaxTokens(4000);  // Giả lập tối đa 4000 tokens/ngày
 
         tokenQuotaGuardService = new TokenQuotaGuardService(usageRepository, ragProperties);
     }
@@ -89,5 +90,22 @@ class TokenQuotaGuardServiceTest {
         assertEquals(2, usage.getQueryCount());
         assertEquals(750, usage.getTotalTokensConsumed());
         verify(usageRepository, times(1)).save(usage);
+    }
+
+    @Test
+    @DisplayName("Chặn khi học viên đã dùng hết hạn ngạch token trong ngày (>= 4000 tokens)")
+    void testDailyTokenBudgetExceeded() {
+        UUID userId = UUID.randomUUID();
+        UserRagUsage exhaustedTokens = UserRagUsage.builder()
+                .userId(userId)
+                .usageDate(LocalDate.now())
+                .queryCount(3)
+                .totalTokensConsumed(4000)
+                .build();
+
+        when(usageRepository.findByUserIdAndUsageDate(eq(userId), any(LocalDate.class)))
+                .thenReturn(Optional.of(exhaustedTokens));
+
+        assertThrows(DailyQuotaExceededException.class, () -> tokenQuotaGuardService.validateDailyQuota(userId));
     }
 }

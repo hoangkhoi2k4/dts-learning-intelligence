@@ -35,7 +35,7 @@ public class TokenQuotaGuardService {
      * 1. Kiểm tra Rate Limit: Tối đa số câu hỏi / phút (mặc định 5 câu/phút)
      */
     public void checkRateLimit(UUID userId) {
-        int ratePerMinute = ragProperties.getTokenLimits().getRateLimitPerMinute();
+        int ratePerMinute = Math.max(1, ragProperties.getTokenLimits().getRateLimitPerMinute());
         Bucket bucket = userBuckets.computeIfAbsent(userId, k -> {
             Bandwidth limit = Bandwidth.classic(ratePerMinute, Refill.intervally(ratePerMinute, Duration.ofMinutes(1)));
             return Bucket.builder().addLimit(limit).build();
@@ -48,12 +48,13 @@ public class TokenQuotaGuardService {
     }
 
     /**
-     * 2. Kiểm tra Daily Quota: Tối đa số câu hỏi / ngày (mặc định 30 câu/ngày)
+     * 2. Kiểm tra Daily Quota: Tối đa số câu hỏi / ngày (30 câu) và trần token / ngày (40.000 token)
      */
     @Transactional(readOnly = true)
     public UserRagUsage validateDailyQuota(UUID userId) {
         LocalDate today = LocalDate.now();
         int maxQueries = ragProperties.getTokenLimits().getDailyMaxQueries();
+        int maxTokens = ragProperties.getTokenLimits().getDailyMaxTokens();
 
         UserRagUsage usage = usageRepository.findByUserIdAndUsageDate(userId, today)
                 .orElse(null);
@@ -61,6 +62,13 @@ public class TokenQuotaGuardService {
         if (usage != null && usage.getQueryCount() >= maxQueries) {
             log.warn("User {} exceeded daily RAG quota ({}/{} queries)", userId, usage.getQueryCount(), maxQueries);
             throw new DailyQuotaExceededException("Bạn đã dùng hết hạn mức " + maxQueries + " câu hỏi trợ lý AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai!");
+        }
+
+        if (usage != null && maxTokens > 0 && usage.getTotalTokensConsumed() >= maxTokens) {
+            log.warn("User {} exceeded daily RAG token budget ({}/{} tokens)",
+                    userId, usage.getTotalTokensConsumed(), maxTokens);
+            throw new DailyQuotaExceededException(
+                    "Bạn đã sử dụng hết hạn mức " + maxTokens + " token trợ lý AI trong ngày hôm nay. Vui lòng quay lại vào ngày mai!");
         }
 
         return usage;
