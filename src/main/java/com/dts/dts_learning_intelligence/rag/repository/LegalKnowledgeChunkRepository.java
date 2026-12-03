@@ -29,13 +29,19 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
             FROM legal_knowledge_chunk
             WHERE validity_status = 'VALID'
               AND (
-                   to_tsvector('simple', content) @@ plainto_tsquery('simple', :cleanKeywords)
-                   OR (:orKeywords != '' AND to_tsvector('simple', content) @@ to_tsquery('simple', :orKeywords))
+                   COALESCE(content_tsv, to_tsvector('simple', content)) @@ plainto_tsquery('simple', :cleanKeywords)
+                   OR (:orKeywords != '' AND COALESCE(content_tsv, to_tsvector('simple', content)) @@ to_tsquery('simple', :orKeywords))
                    OR content ILIKE CONCAT('%', :cleanKeywords, '%')
               )
             ORDER BY
-              CASE WHEN to_tsvector('simple', content) @@ plainto_tsquery('simple', :cleanKeywords) THEN 1 ELSE 0 END DESC,
-              CASE WHEN :orKeywords != '' THEN ts_rank(to_tsvector('simple', content), to_tsquery('simple', :orKeywords)) ELSE 0 END DESC
+              CASE WHEN COALESCE(content_tsv, to_tsvector('simple', content)) @@ plainto_tsquery('simple', :cleanKeywords) THEN 1 ELSE 0 END DESC,
+              (
+                  SELECT COUNT(DISTINCT w)
+                  FROM unnest(string_to_array(:cleanKeywords, ' ')) AS w
+                  WHERE w <> ''
+                    AND COALESCE(content_tsv, to_tsvector('simple', content)) @@ plainto_tsquery('simple', w)
+              ) DESC,
+              CASE WHEN :orKeywords != '' THEN ts_rank(COALESCE(content_tsv, to_tsvector('simple', content)), to_tsquery('simple', :orKeywords), 1) ELSE 0 END DESC
             LIMIT :topK
             """, nativeQuery = true)
     List<LegalKnowledgeChunk> searchMultiTierKeywordMatches(

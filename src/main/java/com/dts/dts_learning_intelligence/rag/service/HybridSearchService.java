@@ -80,10 +80,6 @@ public class HybridSearchService {
     public List<LegalSourceDto> toSources(List<ScoredDocumentDto> scoredDocs) {
         List<LegalSourceDto> sources = new ArrayList<>();
         for (ScoredDocumentDto doc : scoredDocs) {
-            String snippet = doc.getContent();
-            if (snippet != null && snippet.length() > 300) {
-                snippet = snippet.substring(0, 300) + "...";
-            }
             sources.add(LegalSourceDto.builder()
                     .sourceId(doc.getId())
                     .documentTitle(doc.getDocumentTitle())
@@ -93,7 +89,7 @@ public class HybridSearchService {
                     .clause(doc.getClause())
                     .point(doc.getPoint())
                     .citation(doc.formatCitation())
-                    .snippet(snippet)
+                    .snippet(doc.getContent())
                     .validityStatus(doc.getValidityStatus() != null ? doc.getValidityStatus() : "VALID")
                     .build());
         }

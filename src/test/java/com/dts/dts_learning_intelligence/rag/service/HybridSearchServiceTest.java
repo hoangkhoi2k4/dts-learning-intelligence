@@ -85,6 +85,11 @@ class HybridSearchServiceTest {
     @DisplayName("Fallback hoạt động an toàn khi không có vector query (chỉ tìm kiếm keyword)")
     void testKeywordOnlySearch() {
         UUID docId = UUID.randomUUID();
+        String longLegalContent = "Chương II. HÀNH VI VI PHẠM, HÌNH THỨC, MỨC XỬ PHẠT - Điều 5 Khoản 1 - "
+                + "Phạt tiền từ 200.000 đến 400.000 đồng khi không có bảo hiểm trách nhiệm dân sự của chủ xe cơ giới "
+                + "và bổ sung đầy đủ nội dung chi tiết điều khoản dài hơn ba trăm ký tự để kiểm tra không bị cắt cụt nội dung pháp luật "
+                + "khi trả về cho giao diện hiển thị đầy đủ căn cứ đối chiếu cho học viên.";
+
         LegalKnowledgeChunk doc = LegalKnowledgeChunk.builder()
                 .id(docId)
                 .documentTitle("Nghị định 100")
@@ -92,7 +97,7 @@ class HybridSearchServiceTest {
                 .article("5")
                 .clause("1")
                 .validityStatus("AMENDED")
-                .content("Phạt tiền từ 200.000 đến 400.000 đồng khi không có bảo hiểm")
+                .content(longLegalContent)
                 .build();
 
         when(repository.searchMultiTierKeywordMatches(anyString(), anyString(), anyInt()))
@@ -109,5 +114,6 @@ class HybridSearchServiceTest {
 
         var sources = hybridSearchService.toSources(results);
         assertEquals("AMENDED", sources.get(0).getValidityStatus());
+        assertEquals(longLegalContent, sources.get(0).getSnippet());
     }
 }

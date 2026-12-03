@@ -16,10 +16,11 @@ public class VietnameseQueryCleaner {
             "tại", "sao", "vì", "làm", "thế", "nào", "như", "bao", "nhiêu", "ở", "đâu", "là", "gì", "ai",
             // Từ đệm hội thoại
             "giải", "thích", "cho", "tôi", "mình", "bạn", "hỏi", "biết", "xin", "vui", "lòng", "giúp", "với",
-            // Trạng từ, quan hệ từ
-            "bị", "khi", "lại", "này", "của", "và", "các", "những", "cho", "đang", "đã", "sẽ", "được", "có",
+            // Trạng từ, quan hệ từ & từ chung khi hỏi luật
+            "bị", "khi", "lại", "này", "của", "và", "các", "những", "đang", "đã", "sẽ", "được", "có",
+            "theo", "luật", "mới", "nhất", "hiện", "hành", "quy", "định", "mức", "nếu", "thì", "vậy", "trong",
             // Thuật ngữ ngữ cảnh bài làm
-            "câu", "hỏi", "chọn", "sai", "đúng", "không", "đáp", "án", "phương", "tiện", "nào", "mục", "này"
+            "câu", "hỏi", "chọn", "sai", "đúng", "không", "đáp", "án", "phương", "tiện", "mục"
     ));
 
     private static final Pattern WORD_PATTERN = Pattern.compile("[\\p{L}0-9]+");

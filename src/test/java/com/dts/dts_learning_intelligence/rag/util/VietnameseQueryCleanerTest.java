@@ -10,7 +10,7 @@ class VietnameseQueryCleanerTest {
     @Test
     @DisplayName("Làm sạch câu hỏi nồng độ cồn loại bỏ stopwords thành công")
     void testCleanAlcoholQuery() {
-        String input = "Nồng độ cồn khi lái xe ô tô bị xử phạt thế nào?";
+        String input = "Nồng độ cồn khi lái xe ô tô bị xử phạt thế nào theo luật mới nhất?";
         var result = VietnameseQueryCleaner.clean(input);
 
         assertNotNull(result);
@@ -19,6 +19,10 @@ class VietnameseQueryCleanerTest {
         assertFalse(result.rawKeywords().contains("thế nào"));
         assertFalse(result.rawKeywords().contains("bị"));
         assertFalse(result.rawKeywords().contains("khi"));
+        assertFalse(result.rawKeywords().contains("theo"));
+        assertFalse(result.rawKeywords().contains("luật"));
+        assertFalse(result.rawKeywords().contains("mới"));
+        assertFalse(result.rawKeywords().contains("nhất"));
 
         assertTrue(result.orTsQuery().contains("|"));
     }
