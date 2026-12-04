@@ -13,32 +13,22 @@ import java.util.Optional;
 @Slf4j
 public class QueryEmbeddingFailoverService {
 
-    private final HuggingFaceEmbeddingClient huggingFaceEmbeddingClient;
     private final GeminiEmbeddingClient geminiEmbeddingClient;
 
     /**
-     * Generates a query embedding with automatic failover:
-     * 1. Primary: HuggingFace Router (BAAI/bge-m3, 1024-dim)
-     * 2. Secondary: Gemini Embedding (gemini-embedding-001, 1024-dim)
-     * 3. Tertiary: Empty (caller degrades gracefully to Full-Text Search)
+     * Generates a 1024-dim query embedding via Gemini Embedding with FTS-only fallback if unavailable.
      */
     public Optional<QueryEmbeddingResult> embedQuery(String queryText) {
         if (queryText == null || queryText.isBlank()) {
             return Optional.empty();
         }
 
-        Optional<String> primaryVector = huggingFaceEmbeddingClient.embed(queryText);
-        if (primaryVector.isPresent()) {
-            return Optional.of(new QueryEmbeddingResult(primaryVector.get(), EmbeddingProvider.BGE_M3));
+        Optional<String> geminiVector = geminiEmbeddingClient.embed(queryText);
+        if (geminiVector.isPresent()) {
+            return Optional.of(new QueryEmbeddingResult(geminiVector.get(), EmbeddingProvider.GEMINI));
         }
 
-        Optional<String> secondaryVector = geminiEmbeddingClient.embed(queryText);
-        if (secondaryVector.isPresent()) {
-            log.info("Vector search failed over to Gemini embedding provider.");
-            return Optional.of(new QueryEmbeddingResult(secondaryVector.get(), EmbeddingProvider.GEMINI));
-        }
-
-        log.warn("Both HuggingFace and Gemini embedding providers unavailable; degrading to Multi-Tier FTS only.");
+        log.warn("Gemini embedding unavailable; degrading to Multi-Tier FTS only.");
         return Optional.empty();
     }
 }

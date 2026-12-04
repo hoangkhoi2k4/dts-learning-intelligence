@@ -85,14 +85,14 @@ jobs:
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GEMINI_EMBEDDING_API_KEY: ${{ secrets.GEMINI_EMBEDDING_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_PASSWORD }}
-          envs: DB_PASSWORD,GEMINI_API_KEY,HF_TOKEN,GITHUB_TOKEN,GITHUB_ACTOR
+          envs: DB_PASSWORD,GEMINI_API_KEY,GEMINI_EMBEDDING_API_KEY,GITHUB_TOKEN,GITHUB_ACTOR
           script: |
             set -e
             cd ${{ env.DEPLOY_DIR }}
@@ -102,7 +102,7 @@ jobs:
               "GITHUB_REPOSITORY_OWNER=$GITHUB_OWNER" \
               "DB_PASSWORD=$DB_PASSWORD" \
               "GEMINI_API_KEY=$GEMINI_API_KEY" \
-              "HF_TOKEN=$HF_TOKEN" > .env
+              "GEMINI_EMBEDDING_API_KEY=$GEMINI_EMBEDDING_API_KEY" > .env
             echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
             docker compose pull
             if docker ps -a --format '{{.Names}}' | grep -qx 'dts-learning-intelligence'; then

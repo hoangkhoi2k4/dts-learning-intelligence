@@ -48,9 +48,9 @@ public class GeminiEmbeddingClient {
         if (queryText == null || queryText.isBlank()) {
             return Optional.empty();
         }
-        String apiKey = ragProperties.getGemini().getApiKey();
+        String apiKey = resolveEmbeddingApiKey();
         if (apiKey == null || apiKey.isBlank()) {
-            log.debug("GEMINI_API_KEY is not configured; skipping Gemini secondary embedding.");
+            log.debug("Neither GEMINI_EMBEDDING_API_KEY nor GEMINI_API_KEY is configured; skipping Gemini embedding.");
             return Optional.empty();
         }
 
@@ -93,5 +93,13 @@ public class GeminiEmbeddingClient {
             log.warn("Failed to parse Gemini embedding response: {}", ex.getMessage());
             return Optional.empty();
         }
+    }
+
+    String resolveEmbeddingApiKey() {
+        String dedicated = ragProperties.getGemini().getEmbeddingApiKey();
+        if (dedicated != null && !dedicated.isBlank()) {
+            return dedicated;
+        }
+        return ragProperties.getGemini().getApiKey();
     }
 }

@@ -22,10 +22,22 @@ class GeminiEmbeddingClientTest {
     }
 
     @Test
-    @DisplayName("Trả về empty ngay khi thiếu GEMINI_API_KEY")
+    @DisplayName("Trả về empty ngay khi thiếu cả GEMINI_EMBEDDING_API_KEY và GEMINI_API_KEY")
     void returnsEmptyWhenApiKeyMissing() {
+        properties.getGemini().setEmbeddingApiKey("");
         properties.getGemini().setApiKey("");
         assertEquals(Optional.empty(), client.embed("đội mũ bảo hiểm"));
+    }
+
+    @Test
+    @DisplayName("Ưu tiên dùng GEMINI_EMBEDDING_API_KEY riêng, fallback về GEMINI_API_KEY nếu trống")
+    void resolvesDedicatedEmbeddingKeyFirstWithFallback() {
+        properties.getGemini().setApiKey("llm-key");
+        properties.getGemini().setEmbeddingApiKey("embed-key");
+        assertEquals("embed-key", client.resolveEmbeddingApiKey());
+
+        properties.getGemini().setEmbeddingApiKey("");
+        assertEquals("llm-key", client.resolveEmbeddingApiKey());
     }
 
     @Test

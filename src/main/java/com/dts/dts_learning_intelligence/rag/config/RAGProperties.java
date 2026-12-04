@@ -13,26 +13,17 @@ public class RAGProperties {
 
     private boolean enabled = true;
     private GeminiProperties gemini = new GeminiProperties();
-    private HuggingFaceProperties huggingface = new HuggingFaceProperties();
     private TokenLimitsProperties tokenLimits = new TokenLimitsProperties();
 
     @Getter
     @Setter
     public static class GeminiProperties {
         private String apiKey = "";
+        private String embeddingApiKey = "";
         private String model = "gemini-2.5-flash";
         private String embeddingModel = "gemini-embedding-001";
         private int embeddingDimensions = 1024;
         private int embeddingTimeoutMs = 2500;
-    }
-
-    @Getter
-    @Setter
-    public static class HuggingFaceProperties {
-        private String apiToken = "";
-        private String embeddingModel = "BAAI/bge-m3";
-        private int embeddingDimensions = 1024;
-        private int timeoutMs = 2500;
     }
 
     @Getter
