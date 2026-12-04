@@ -235,6 +235,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def build_missing_chunks_query(*, has_gemini_column: bool, limit: int = 0) -> tuple[str, tuple[Any, ...]]:
+    """Builds SELECT query safely whether or not embedding_gemini column already exists."""
+    filter_clause = "AND embedding_gemini IS NULL" if has_gemini_column else ""
+    query = f"""
+        SELECT id::text, content
+        FROM legal_knowledge_chunk
+        WHERE validity_status = 'VALID'
+          {filter_clause}
+        ORDER BY created_at ASC, id ASC
+    """
+    if limit and limit > 0:
+        return query + " LIMIT %s", (limit,)
+    return query, ()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     db_cfg = DatabaseConfig.from_env(password_override=args.db_password, require_password=True)
@@ -253,25 +268,35 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with conn.cursor() as cur:
             if not args.dry_run:
-                cur.execute(f"ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR({args.dimensions});")
+                cur.execute(
+                    f"ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR({args.dimensions});"
+                )
                 conn.commit()
-
-            query = """
-                SELECT id::text, content
-                FROM legal_knowledge_chunk
-                WHERE validity_status = 'VALID'
-                  AND embedding_gemini IS NULL
-                ORDER BY created_at ASC, id ASC
-            """
-            if args.limit and args.limit > 0:
-                cur.execute(query + " LIMIT %s", (args.limit,))
+                has_gemini_column = True
             else:
-                cur.execute(query)
+                cur.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_name = 'legal_knowledge_chunk'
+                          AND column_name = 'embedding_gemini'
+                    )
+                    """
+                )
+                has_gemini_column = bool(cur.fetchone()[0])
+                if not has_gemini_column:
+                    print("[INFO] Column 'embedding_gemini' chưa tồn tại (sẽ được tự tạo khi chạy bỏ --dry-run).")
 
+            query, params = build_missing_chunks_query(
+                has_gemini_column=has_gemini_column,
+                limit=args.limit,
+            )
+            cur.execute(query, params)
             rows = [ChunkRow(chunk_id=r[0], content=r[1]) for r in cur.fetchall()]
 
         est_tokens = estimate_batch_tokens([r.content for r in rows]) if rows else 0
-        print(f"[INFO] Found {len(rows)} VALID chunks with NULL embedding_gemini (~{est_tokens:,} estimated tokens).")
+        print(f"[INFO] Found {len(rows)} VALID chunks needing embedding_gemini (~{est_tokens:,} estimated tokens).")
 
         if args.dry_run or not rows:
             return 0
@@ -296,6 +321,17 @@ def main(argv: list[str] | None = None) -> int:
             batch_size=args.batch_size,
             target_tpm=args.target_tpm,
         )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding_gemini "
+                    "ON legal_knowledge_chunk USING hnsw (embedding_gemini vector_cosine_ops);"
+                )
+            conn.commit()
+        except Exception as idx_err:
+            conn.rollback()
+            print(f"[WARN] Could not create HNSW index idx_legal_knowledge_embedding_gemini: {idx_err}")
+
         print(f"[SUCCESS] Completed backfill for {count} chunks.")
         return 0
     finally:

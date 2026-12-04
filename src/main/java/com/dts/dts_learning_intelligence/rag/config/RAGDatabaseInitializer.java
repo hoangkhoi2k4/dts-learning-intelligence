@@ -62,10 +62,15 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                         END;
                         BEGIN
                             ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR(1024);
+                        EXCEPTION WHEN OTHERS THEN
+                            -- Bỏ qua nếu pgvector chưa khả dụng hoặc cột đang cập nhật
+                            NULL;
+                        END;
+                        BEGIN
                             CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding_gemini
                             ON legal_knowledge_chunk USING hnsw (embedding_gemini vector_cosine_ops);
                         EXCEPTION WHEN OTHERS THEN
-                            -- Bỏ qua nếu pgvector chưa khả dụng hoặc cột đang cập nhật
+                            -- Bỏ qua nếu index HNSW chưa tạo được; ALTER TABLE phía trên vẫn được giữ nguyên
                             NULL;
                         END;
                     END IF;

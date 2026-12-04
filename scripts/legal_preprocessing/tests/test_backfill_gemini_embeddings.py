@@ -112,6 +112,15 @@ class BackfillGeminiEmbeddingsTest(unittest.TestCase):
         self.assertEqual([[0.1, 0.2]], vectors)
         self.assertEqual([15.0], sleeps)
 
+    def test_build_missing_chunks_query_handles_missing_column(self) -> None:
+        sql_no_col, params_no_col = bf.build_missing_chunks_query(has_gemini_column=False, limit=10)
+        self.assertNotIn("embedding_gemini IS NULL", sql_no_col)
+        self.assertEqual((10,), params_no_col)
+
+        sql_with_col, params_with_col = bf.build_missing_chunks_query(has_gemini_column=True)
+        self.assertIn("embedding_gemini IS NULL", sql_with_col)
+        self.assertEqual((), params_with_col)
+
 
 if __name__ == "__main__":
     unittest.main()
