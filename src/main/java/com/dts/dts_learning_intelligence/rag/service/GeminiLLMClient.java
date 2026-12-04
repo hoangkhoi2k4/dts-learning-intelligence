@@ -83,6 +83,7 @@ public class GeminiLLMClient {
                 2. Không sử dụng 3 dấu sao liên tiếp (***) mà chỉ dùng định dạng in đậm chuẩn (**in đậm**). Không để dấu ** rơi rụng ở cuối câu.
                 3. Chỉ sử dụng thông tin trong phần TÀI LIỆU THAM KHẢO. Tuyệt đối không tự bịa đặt điều luật, số hiệu văn bản hoặc mức tiền phạt.
                 4. Nếu tài liệu không đủ thông tin kết luận, phải trả lời rõ là chưa đủ căn cứ pháp lý trong kho tri thức hiện có.
+                5. Hãy tổng hợp và diễn đạt lại bằng ngôn ngữ giảng giải tự nhiên, súc tích; KHÔNG sao chép nguyên văn dài dòng từng chữ của văn bản luật.
                 """;
 
         StringBuilder userContentBuilder = new StringBuilder();
@@ -138,16 +139,40 @@ public class GeminiLLMClient {
             if (!candidatesNode.isArray() || candidatesNode.isEmpty()) {
                 throw new IllegalStateException("Gemini không trả về candidate hợp lệ (có thể bị chặn bởi bộ lọc an toàn).");
             }
-            JsonNode partsNode = candidatesNode.get(0).path("content").path("parts");
+            JsonNode firstCandidate = candidatesNode.get(0);
+            String finishReason = firstCandidate.path("finishReason").asText("UNKNOWN");
+            JsonNode partsNode = firstCandidate.path("content").path("parts");
             if (!partsNode.isArray() || partsNode.isEmpty()) {
-                throw new IllegalStateException("Gemini trả về nội dung rỗng.");
+                throw new IllegalStateException("Gemini trả về nội dung rỗng (finishReason=" + finishReason + ").");
             }
-            String text = partsNode.get(0).path("text").asText("");
+
+            StringBuilder textBuilder = new StringBuilder();
+            for (JsonNode part : partsNode) {
+                if (part.path("thought").asBoolean(false)) {
+                    continue;
+                }
+                String partText = part.path("text").asText("");
+                if (!partText.isEmpty()) {
+                    textBuilder.append(partText);
+                }
+            }
+            String text = textBuilder.toString().trim();
 
             JsonNode usageNode = root.path("usageMetadata");
             int promptTokens = usageNode.path("promptTokenCount").asInt(0);
             int completionTokens = usageNode.path("candidatesTokenCount").asInt(0);
-            int totalTokens = usageNode.path("totalTokenCount").asInt(promptTokens + completionTokens);
+            int thoughtsTokens = usageNode.path("thoughtsTokenCount").asInt(0);
+            int totalTokens = usageNode.path("totalTokenCount").asInt(promptTokens + completionTokens + thoughtsTokens);
+
+            log.info("Gemini response finishReason={}, promptTokens={}, candidatesTokens={}, thoughtsTokens={}, totalTokens={}, chars={}",
+                    finishReason, promptTokens, completionTokens, thoughtsTokens, totalTokens, text.length());
+
+            boolean blockedOrTruncated = text.isBlank()
+                    || (("RECITATION".equalsIgnoreCase(finishReason) || "SAFETY".equalsIgnoreCase(finishReason)) && text.length() < 200)
+                    || ("MAX_TOKENS".equalsIgnoreCase(finishReason) && text.length() < 120);
+            if (blockedOrTruncated) {
+                throw new IllegalStateException("Gemini phản hồi bị cắt/chặn sớm (finishReason=" + finishReason + ", chars=" + text.length() + ").");
+            }
 
             return GeminiGenerationResult.builder()
                     .answerText(text)

@@ -85,4 +85,59 @@ class GeminiLLMClientTest {
         assertEquals(0, result.getTotalTokens());
         assertTrue(result.getAnswerText().contains("100/2019/NĐ-CP"));
     }
+
+    @Test
+    @DisplayName("Bỏ qua phần thought=true và ghép đầy đủ các part trả lời thật")
+    void skipsThoughtPartsAndConcatenatesTextParts() {
+        String json = """
+                {
+                  "candidates": [
+                    {
+                      "finishReason": "STOP",
+                      "content": {
+                        "parts": [
+                          {"thought": true, "text": "Suy nghĩ nội bộ..."},
+                          {"text": "1. TRẢ LỜI TRỰC DIỆN: "},
+                          {"text": "Phạt tiền từ 6 đến 40 triệu đồng."}
+                        ]
+                      }
+                    }
+                  ],
+                  "usageMetadata": {
+                    "promptTokenCount": 100,
+                    "candidatesTokenCount": 25,
+                    "thoughtsTokenCount": 40,
+                    "totalTokenCount": 165
+                  }
+                }
+                """;
+
+        GeminiGenerationResult result = client.parseGeminiResponse(json);
+
+        assertFalse(result.isFallback());
+        assertEquals("1. TRẢ LỜI TRỰC DIỆN: Phạt tiền từ 6 đến 40 triệu đồng.", result.getAnswerText());
+        assertEquals(165, result.getTotalTokens());
+    }
+
+    @Test
+    @DisplayName("Kích hoạt exception để fallback khi finishReason=RECITATION cắt cụt câu trả lời")
+    void rejectsSeverelyTruncatedRecitationResponse() {
+        String json = """
+                {
+                  "candidates": [
+                    {
+                      "finishReason": "RECITATION",
+                      "content": {
+                        "parts": [
+                          {"text": "Khi điều khiển xe ô tô trên đường"}
+                        ]
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> client.parseGeminiResponse(json));
+        assertInstanceOf(IllegalStateException.class, ex.getCause());
+    }
 }

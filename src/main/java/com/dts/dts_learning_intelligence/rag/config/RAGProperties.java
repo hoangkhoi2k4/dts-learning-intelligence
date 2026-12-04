@@ -39,7 +39,7 @@ public class RAGProperties {
     @Setter
     public static class TokenLimitsProperties {
         private int maxQueryCharacters = 500;
-        private int maxOutputTokens = 1000;
+        private int maxOutputTokens = 2048;
         private int rateLimitPerMinute = 5;
         private int dailyMaxQueries = 30;
         private int dailyMaxTokens = 40000;
