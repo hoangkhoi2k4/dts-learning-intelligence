@@ -53,7 +53,7 @@ public class LegalKnowledgeChunk {
     @Column(name = "metadata", columnDefinition = "jsonb")
     private Object metadata;
 
-    @Column(name = "embedding", columnDefinition = "text")
+    @Transient
     private String embedding;
 
     @Builder.Default

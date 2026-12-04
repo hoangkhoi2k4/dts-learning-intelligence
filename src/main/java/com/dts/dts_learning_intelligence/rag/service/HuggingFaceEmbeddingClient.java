@@ -7,8 +7,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,10 +20,12 @@ import java.util.Optional;
 public class HuggingFaceEmbeddingClient {
 
     private static final String HF_ROUTER_BASE_URL = "https://router.huggingface.co/hf-inference/models";
+    private static final Duration CREDITS_COOLDOWN = Duration.ofMinutes(60);
 
     private final RAGProperties ragProperties;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private volatile Instant cooldownUntil = Instant.MIN;
 
     @Autowired
     public HuggingFaceEmbeddingClient(RAGProperties ragProperties, ObjectMapper objectMapper) {
@@ -52,6 +57,10 @@ public class HuggingFaceEmbeddingClient {
             log.debug("HF_TOKEN is not configured; skipping HuggingFace primary embedding.");
             return Optional.empty();
         }
+        if (Instant.now().isBefore(cooldownUntil)) {
+            log.debug("HuggingFace embedding is in cooldown until {}; failing over directly.", cooldownUntil);
+            return Optional.empty();
+        }
 
         String modelName = sanitizeModelPath(ragProperties.getHuggingface().getEmbeddingModel());
         int expectedDim = ragProperties.getHuggingface().getEmbeddingDimensions();
@@ -69,6 +78,16 @@ public class HuggingFaceEmbeddingClient {
                     .body(String.class);
 
             return parseEmbeddingResponse(responseJson, expectedDim);
+        } catch (HttpClientErrorException ex) {
+            int code = ex.getStatusCode().value();
+            if (code == 401 || code == 402 || code == 403) {
+                cooldownUntil = Instant.now().plus(CREDITS_COOLDOWN);
+                log.warn("HuggingFace embedding disabled for {} minutes due to HTTP {}: {}",
+                        CREDITS_COOLDOWN.toMinutes(), code, ex.getMessage());
+            } else {
+                log.warn("HuggingFace embedding call failed ({}): {}", modelName, ex.getMessage());
+            }
+            return Optional.empty();
         } catch (Exception ex) {
             log.warn("HuggingFace embedding call failed ({}): {}", modelName, ex.getMessage());
             return Optional.empty();

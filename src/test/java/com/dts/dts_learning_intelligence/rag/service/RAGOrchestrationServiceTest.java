@@ -176,6 +176,7 @@ class RAGOrchestrationServiceTest {
         RAGChatResponseDto response = orchestrationService.processChat(userId, request);
 
         assertFalse(response.isFallback());
+        verify(queryEmbeddingFailoverService).embedQuery("Uống bia lái xe máy có bị tước bằng không?");
         verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3));
     }
 }

@@ -5,8 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,5 +48,31 @@ class HuggingFaceEmbeddingClientTest {
     void rejectsWrongDimensionOrInvalidValues() {
         assertEquals(Optional.empty(), client.parseEmbeddingResponse("[0.1, 0.2]", 3));
         assertEquals(Optional.empty(), client.parseEmbeddingResponse("{\"error\":\"Loading\"}", 3));
+    }
+
+    @Test
+    @DisplayName("Bật cooldown ngay khi gặp HTTP 402 để không làm chậm các câu hỏi tiếp theo")
+    void entersCooldownOn402PaymentRequired() {
+        properties.getHuggingface().setApiToken("hf_dummy");
+        AtomicInteger attempts = new AtomicInteger(0);
+        RestClient failingRestClient = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    attempts.incrementAndGet();
+                    throw HttpClientErrorException.create(
+                            HttpStatusCode.valueOf(402),
+                            "Payment Required",
+                            HttpHeaders.EMPTY,
+                            new byte[0],
+                            null
+                    );
+                })
+                .build();
+
+        HuggingFaceEmbeddingClient cooldownClient = new HuggingFaceEmbeddingClient(
+                properties, new ObjectMapper(), failingRestClient);
+
+        assertEquals(Optional.empty(), cooldownClient.embed("nồng độ cồn"));
+        assertEquals(Optional.empty(), cooldownClient.embed("đội mũ bảo hiểm"));
+        assertEquals(1, attempts.get());
     }
 }

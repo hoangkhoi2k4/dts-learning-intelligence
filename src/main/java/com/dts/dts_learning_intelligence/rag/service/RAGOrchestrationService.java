@@ -61,7 +61,8 @@ public class RAGOrchestrationService {
                 effectiveSearchQuery, request.getMessage(), questionSearchKeywords, contextSearchKeywords);
 
         // 5. Tìm kiếm kết hợp Hybrid Search (Dual-Provider Vector Failover: HF BGE-M3 -> Gemini -> Multi-Tier FTS + RRF)
-        Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(effectiveSearchQuery);
+        String semanticSearchQuery = buildSemanticSearchQuery(request.getMessage(), questionDetail, contextSearchKeywords);
+        Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(semanticSearchQuery);
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
                 effectiveSearchQuery,
                 queryEmbedding.map(QueryEmbeddingResult::vectorLiteral).orElse(null),
@@ -154,6 +155,19 @@ public class RAGOrchestrationService {
             }
         }
         return String.join(" ", mergedTokens);
+    }
+
+    private String buildSemanticSearchQuery(String userMessage, QuestionDetailDto questionDetail, String contextKeywords) {
+        StringBuilder sb = new StringBuilder();
+        if (questionDetail != null && questionDetail.getQuestionText() != null && !questionDetail.getQuestionText().isBlank()) {
+            sb.append(questionDetail.getQuestionText().trim()).append(' ');
+        } else if (contextKeywords != null && !contextKeywords.isBlank()) {
+            sb.append(contextKeywords.trim()).append(' ');
+        }
+        if (userMessage != null && !userMessage.isBlank()) {
+            sb.append(userMessage.trim());
+        }
+        return sb.toString().trim();
     }
 
     private List<String> buildSuggestedActions(String contextType) {
