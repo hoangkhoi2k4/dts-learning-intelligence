@@ -41,10 +41,17 @@ dts:
     gemini:
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-flash-lite-latest}
-      embedding-model: ${GEMINI_EMBEDDING_MODEL:text-embedding-004}
+      embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+      embedding-dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:1024}
+      embedding-timeout-ms: ${GEMINI_EMBEDDING_TIMEOUT_MS:2500}
+    huggingface:
+      api-token: ${HF_TOKEN:}
+      embedding-model: ${HF_EMBEDDING_MODEL:BAAI/bge-m3}
+      embedding-dimensions: ${HF_EMBEDDING_DIMENSIONS:1024}
+      timeout-ms: ${HF_EMBEDDING_TIMEOUT_MS:2500}
     token-limits:
       max-query-characters: ${RAG_MAX_QUERY_CHARS:500}
-      max-output-tokens: ${RAG_MAX_OUTPUT_TOKENS:600}
+      max-output-tokens: ${RAG_MAX_OUTPUT_TOKENS:1000}
       rate-limit-per-minute: ${RAG_RATE_LIMIT_PER_MINUTE:5}
       daily-max-queries: ${RAG_DAILY_MAX_QUERIES:30}
       daily-max-tokens: ${RAG_DAILY_MAX_TOKENS:40000}

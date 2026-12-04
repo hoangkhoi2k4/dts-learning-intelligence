@@ -29,6 +29,8 @@ class RAGOrchestrationServiceTest {
     @Mock
     private HybridSearchService hybridSearchService;
     @Mock
+    private QueryEmbeddingFailoverService queryEmbeddingFailoverService;
+    @Mock
     private GeminiLLMClient geminiLLMClient;
     @Mock
     private CitationValidatorService citationValidatorService;
@@ -42,6 +44,7 @@ class RAGOrchestrationServiceTest {
                 contextAdapterService,
                 questionLookupService,
                 hybridSearchService,
+                queryEmbeddingFailoverService,
                 geminiLLMClient,
                 citationValidatorService
         );
@@ -74,7 +77,8 @@ class RAGOrchestrationServiceTest {
 
         when(questionLookupService.findQuestionDetail(15)).thenReturn(Optional.of(detail));
         when(contextAdapterService.extractSearchKeywords("THEORY_QUESTION", "15")).thenReturn("tốc độ");
-        when(hybridSearchService.search(anyString(), isNull(), eq(3))).thenReturn(List.of(doc));
+        when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3))).thenReturn(List.of(doc));
         when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
         when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
                 GeminiGenerationResult.builder()
@@ -89,7 +93,7 @@ class RAGOrchestrationServiceTest {
         RAGChatResponseDto response = orchestrationService.processChat(userId, request);
 
         ArgumentCaptor<String> queryCaptor = ArgumentCaptor.forClass(String.class);
-        verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(3));
+        verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3));
         String formulatedQuery = queryCaptor.getValue();
 
         assertTrue(formulatedQuery.contains("gắn máy"));
@@ -116,7 +120,8 @@ class RAGOrchestrationServiceTest {
 
         when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
         when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
-        when(hybridSearchService.search(anyString(), isNull(), eq(3))).thenReturn(List.of(doc));
+        when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3))).thenReturn(List.of(doc));
         when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
         when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
                 GeminiGenerationResult.builder()
@@ -133,5 +138,44 @@ class RAGOrchestrationServiceTest {
         assertTrue(response.isFallback());
         assertEquals(30, response.getRemainingDailyQueries());
         verify(quotaGuardService, never()).recordUsage(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Truyền vector và provider Gemini từ failover xuống HybridSearchService")
+    void passesFailoverEmbeddingAndProviderToHybridSearch() {
+        UUID userId = UUID.randomUUID();
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Uống bia lái xe máy có bị tước bằng không?")
+                .contextType("GENERAL")
+                .build();
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("100/2019/NĐ-CP")
+                .article("6")
+                .content("Phạt tiền và tước GPLX...")
+                .build();
+
+        when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
+        when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
+        when(queryEmbeddingFailoverService.embedQuery(anyString()))
+                .thenReturn(Optional.of(new QueryEmbeddingResult("[0.1,0.2]", EmbeddingProvider.GEMINI)));
+        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3)))
+                .thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
+                GeminiGenerationResult.builder()
+                        .answerText("Theo Điều 6 Nghị định 100/2019/NĐ-CP...")
+                        .totalTokens(180)
+                        .isFallback(false)
+                        .build()
+        );
+        when(citationValidatorService.hasValidCitations(anyString(), anyList())).thenReturn(true);
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(29);
+
+        RAGChatResponseDto response = orchestrationService.processChat(userId, request);
+
+        assertFalse(response.isFallback());
+        verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3));
     }
 }

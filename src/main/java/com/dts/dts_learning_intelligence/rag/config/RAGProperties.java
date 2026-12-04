@@ -13,6 +13,7 @@ public class RAGProperties {
 
     private boolean enabled = true;
     private GeminiProperties gemini = new GeminiProperties();
+    private HuggingFaceProperties huggingface = new HuggingFaceProperties();
     private TokenLimitsProperties tokenLimits = new TokenLimitsProperties();
 
     @Getter
@@ -20,14 +21,25 @@ public class RAGProperties {
     public static class GeminiProperties {
         private String apiKey = "";
         private String model = "gemini-2.5-flash";
-        private String embeddingModel = "text-embedding-004";
+        private String embeddingModel = "gemini-embedding-001";
+        private int embeddingDimensions = 1024;
+        private int embeddingTimeoutMs = 2500;
+    }
+
+    @Getter
+    @Setter
+    public static class HuggingFaceProperties {
+        private String apiToken = "";
+        private String embeddingModel = "BAAI/bge-m3";
+        private int embeddingDimensions = 1024;
+        private int timeoutMs = 2500;
     }
 
     @Getter
     @Setter
     public static class TokenLimitsProperties {
         private int maxQueryCharacters = 500;
-        private int maxOutputTokens = 600;
+        private int maxOutputTokens = 1000;
         private int rateLimitPerMinute = 5;
         private int dailyMaxQueries = 30;
         private int dailyMaxTokens = 40000;

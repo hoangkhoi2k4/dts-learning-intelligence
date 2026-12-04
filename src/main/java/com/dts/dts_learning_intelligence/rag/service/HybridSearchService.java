@@ -1,5 +1,6 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import com.dts.dts_learning_intelligence.rag.dto.EmbeddingProvider;
 import com.dts.dts_learning_intelligence.rag.dto.LegalSourceDto;
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
@@ -23,6 +24,10 @@ public class HybridSearchService {
     private static final double WEIGHT_KEYWORD = 0.5;
 
     public List<ScoredDocumentDto> search(String queryText, String queryVector, int topK) {
+        return search(queryText, queryVector, EmbeddingProvider.BGE_M3, topK);
+    }
+
+    public List<ScoredDocumentDto> search(String queryText, String queryVector, EmbeddingProvider provider, int topK) {
         if (queryText == null || queryText.trim().isEmpty()) {
             return Collections.emptyList();
         }
@@ -33,7 +38,10 @@ public class HybridSearchService {
         // 1. Vector Search (nếu có vector truyền vào và pgvector khả dụng)
         if (queryVector != null && !queryVector.trim().isEmpty()) {
             try {
-                List<LegalKnowledgeChunk> vectorResults = repository.searchSimilarVectors(queryVector, candidateLimit);
+                EmbeddingProvider resolvedProvider = provider != null ? provider : EmbeddingProvider.BGE_M3;
+                List<LegalKnowledgeChunk> vectorResults = resolvedProvider == EmbeddingProvider.GEMINI
+                        ? repository.searchSimilarGeminiVectors(queryVector, candidateLimit)
+                        : repository.searchSimilarVectors(queryVector, candidateLimit);
                 for (int rank = 0; rank < vectorResults.size(); rank++) {
                     LegalKnowledgeChunk doc = vectorResults.get(rank);
                     int currentRank = rank + 1;

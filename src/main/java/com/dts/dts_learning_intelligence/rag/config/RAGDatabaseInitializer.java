@@ -48,7 +48,7 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                 END $$;
             """);
 
-            // 3. Tự động tạo Vector HNSW Index nếu có extension vector
+            // 3. Tự động tạo cột embedding_gemini (1024-dim) và Vector HNSW Index nếu có extension vector
             jdbcTemplate.execute("""
                 DO $$
                 BEGIN
@@ -58,6 +58,14 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                             ON legal_knowledge_chunk USING hnsw (embedding vector_cosine_ops);
                         EXCEPTION WHEN OTHERS THEN
                             -- Bỏ qua nếu cột embedding chưa có dữ liệu hoặc kiểu dữ liệu đang cập nhật
+                            NULL;
+                        END;
+                        BEGIN
+                            ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR(1024);
+                            CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding_gemini
+                            ON legal_knowledge_chunk USING hnsw (embedding_gemini vector_cosine_ops);
+                        EXCEPTION WHEN OTHERS THEN
+                            -- Bỏ qua nếu pgvector chưa khả dụng hoặc cột đang cập nhật
                             NULL;
                         END;
                     END IF;

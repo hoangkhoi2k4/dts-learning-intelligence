@@ -1,5 +1,6 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import com.dts.dts_learning_intelligence.rag.dto.EmbeddingProvider;
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
 import com.dts.dts_learning_intelligence.rag.repository.LegalKnowledgeChunkRepository;
@@ -15,7 +16,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class HybridSearchServiceTest {
@@ -115,5 +116,34 @@ class HybridSearchServiceTest {
         var sources = hybridSearchService.toSources(results);
         assertEquals("AMENDED", sources.get(0).getValidityStatus());
         assertEquals(longLegalContent, sources.get(0).getSnippet());
+    }
+
+    @Test
+    @DisplayName("Định tuyến đúng sang cột embedding_gemini khi provider là GEMINI")
+    void routesGeminiProviderToGeminiVectorColumn() {
+        UUID docId = UUID.randomUUID();
+        LegalKnowledgeChunk doc = LegalKnowledgeChunk.builder()
+                .id(docId)
+                .documentTitle("Nghị định 100")
+                .documentNumber("100/2019/NĐ-CP")
+                .article("5")
+                .content("Xử phạt nồng độ cồn")
+                .build();
+
+        when(repository.searchSimilarGeminiVectors("[0.1, 0.2]", 15)).thenReturn(List.of(doc));
+        when(repository.searchMultiTierKeywordMatches(anyString(), anyString(), anyInt())).thenReturn(List.of());
+
+        List<ScoredDocumentDto> results = hybridSearchService.search(
+                "nồng độ cồn",
+                "[0.1, 0.2]",
+                EmbeddingProvider.GEMINI,
+                3
+        );
+
+        assertEquals(1, results.size());
+        assertEquals(docId, results.get(0).getId());
+        assertEquals(1, results.get(0).getVectorRank());
+        verify(repository).searchSimilarGeminiVectors("[0.1, 0.2]", 15);
+        verify(repository, never()).searchSimilarVectors(anyString(), anyInt());
     }
 }

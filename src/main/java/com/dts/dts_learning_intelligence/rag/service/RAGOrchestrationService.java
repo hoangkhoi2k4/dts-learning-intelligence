@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -20,6 +21,7 @@ public class RAGOrchestrationService {
     private final DTSContextAdapterService contextAdapterService;
     private final PracticeQuestionLookupService questionLookupService;
     private final HybridSearchService hybridSearchService;
+    private final QueryEmbeddingFailoverService queryEmbeddingFailoverService;
     private final GeminiLLMClient geminiLLMClient;
     private final CitationValidatorService citationValidatorService;
 
@@ -58,8 +60,14 @@ public class RAGOrchestrationService {
         log.info("RAG search query formulated: '{}' (from raw message: '{}', questionKeywords: '{}', context: '{}')",
                 effectiveSearchQuery, request.getMessage(), questionSearchKeywords, contextSearchKeywords);
 
-        // 5. Tìm kiếm kết hợp Hybrid Search (Vector + Multi-Tier Full-Text Search + RRF)
-        List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(effectiveSearchQuery, null, 3);
+        // 5. Tìm kiếm kết hợp Hybrid Search (Dual-Provider Vector Failover: HF BGE-M3 -> Gemini -> Multi-Tier FTS + RRF)
+        Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(effectiveSearchQuery);
+        List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
+                effectiveSearchQuery,
+                queryEmbedding.map(QueryEmbeddingResult::vectorLiteral).orElse(null),
+                queryEmbedding.map(QueryEmbeddingResult::provider).orElse(EmbeddingProvider.BGE_M3),
+                3
+        );
         List<LegalSourceDto> sources = hybridSearchService.toSources(retrievedDocs);
 
         // 6. Sinh câu trả lời qua Gemini LLM (khóa trần token, có fallback)

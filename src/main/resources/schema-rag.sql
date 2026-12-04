@@ -17,14 +17,20 @@ CREATE TABLE IF NOT EXISTS legal_knowledge_chunk (
     point VARCHAR(50),                  -- Điểm
     content TEXT NOT NULL,
     metadata JSONB,                     -- { "loai_phuong_tien": "xe_may", "hanh_vi": "chay_qua_toc_do" }
-    embedding VECTOR,                   -- Vector embedding (hỗ trợ cả 768-dim Gemini hoặc 1024-dim BGE-M3)
+    embedding VECTOR,                   -- Vector embedding (1024-dim BGE-M3)
+    embedding_gemini VECTOR(1024),      -- Vector embedding dự phòng (1024-dim gemini-embedding-001)
     validity_status VARCHAR(50) DEFAULT 'VALID', -- VALID, EXPIRED, AMENDED
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR(1024);
+
 -- Index tìm kiếm vector Cosine Distance
 CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding 
 ON legal_knowledge_chunk USING hnsw (embedding vector_cosine_ops);
+
+CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding_gemini
+ON legal_knowledge_chunk USING hnsw (embedding_gemini vector_cosine_ops);
 
 -- Cột và Index Full-Text Search
 ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS content_tsv TSVECTOR;

@@ -28,6 +28,16 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
             SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, NULL AS embedding, validity_status, created_at
             FROM legal_knowledge_chunk
             WHERE validity_status = 'VALID'
+              AND embedding_gemini IS NOT NULL
+            ORDER BY embedding_gemini <=> cast(:queryVector as vector)
+            LIMIT :topK
+            """, nativeQuery = true)
+    List<LegalKnowledgeChunk> searchSimilarGeminiVectors(@Param("queryVector") String queryVector, @Param("topK") int topK);
+
+    @Query(value = """
+            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, NULL AS embedding, validity_status, created_at
+            FROM legal_knowledge_chunk
+            WHERE validity_status = 'VALID'
               AND (
                    COALESCE(content_tsv, to_tsvector('simple', content)) @@ plainto_tsquery('simple', :cleanKeywords)
                    OR (:orKeywords != '' AND COALESCE(content_tsv, to_tsvector('simple', content)) @@ to_tsquery('simple', :orKeywords))

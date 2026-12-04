@@ -19,6 +19,7 @@ services:
       - DTS_PRACTICE_BASE_URL=http://dts-practice:8082
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
+      - HF_TOKEN=${HF_TOKEN:-}
     mem_limit: 400m
     extra_hosts:
       - "kafka:103.20.96.85"
