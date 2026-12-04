@@ -42,6 +42,8 @@ dts:
       api-key: ${GEMINI_API_KEY:}
       embedding-api-key: ${GEMINI_EMBEDDING_API_KEY:}
       model: ${GEMINI_MODEL:gemini-flash-lite-latest}
+      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-2.5-flash}
+      llm-timeout-ms: ${GEMINI_LLM_TIMEOUT_MS:12000}
       embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
       embedding-dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:1024}
       embedding-timeout-ms: ${GEMINI_EMBEDDING_TIMEOUT_MS:2500}

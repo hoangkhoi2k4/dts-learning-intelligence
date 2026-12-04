@@ -3,14 +3,15 @@ package com.dts.dts_learning_intelligence.rag.service;
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.GeminiGenerationResult;
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
+import com.dts.dts_learning_intelligence.rag.util.EmbeddingClientSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -18,17 +19,28 @@ import java.util.Map;
 @Slf4j
 public class GeminiLLMClient {
 
+    private static final String GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+
     private final RestClient restClient;
     private final RAGProperties ragProperties;
     private final ObjectMapper objectMapper;
 
+    @Autowired
     public GeminiLLMClient(RAGProperties ragProperties, ObjectMapper objectMapper) {
+        this(
+                ragProperties,
+                objectMapper,
+                EmbeddingClientSupport.buildTimedRestClient(
+                        GEMINI_BASE_URL,
+                        ragProperties.getGemini().getLlmTimeoutMs()
+                )
+        );
+    }
+
+    GeminiLLMClient(RAGProperties ragProperties, ObjectMapper objectMapper, RestClient restClient) {
         this.ragProperties = ragProperties;
         this.objectMapper = objectMapper;
-        this.restClient = RestClient.builder()
-                .baseUrl("https://generativelanguage.googleapis.com/v1beta")
-                .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
-                .build();
+        this.restClient = restClient;
     }
 
     /**
@@ -117,19 +129,46 @@ public class GeminiLLMClient {
                 "generationConfig", generationConfig
         );
 
-        // 4. Gọi API với cơ chế Circuit Breaker / Exception Fallback
+        // 4. Gọi API với cơ chế Fallback Model & Exception Fallback
+        String trimmedKey = apiKey.trim();
         try {
-            String responseString = restClient.post()
-                    .uri("/models/{model}:generateContent?key={key}", modelName, apiKey)
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
-
-            return parseGeminiResponse(responseString);
-        } catch (Exception ex) {
-            log.error("Gemini API call failed (quota exceeded, network timeout, or invalid key). Falling back to direct legal context: {}", ex.getMessage());
+            return callModel(modelName, trimmedKey, requestBody);
+        } catch (Exception primaryEx) {
+            log.warn("Primary Gemini model '{}' failed: {}", modelName, summarizeError(primaryEx));
+            String fallbackModel = ragProperties.getGemini().getFallbackModel();
+            if (fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.trim().equals(modelName)) {
+                try {
+                    log.info("Retrying RAG generation with fallback Gemini model '{}'.", fallbackModel.trim());
+                    return callModel(fallbackModel.trim(), trimmedKey, requestBody);
+                } catch (Exception fallbackEx) {
+                    log.error("Fallback Gemini model '{}' also failed: {}", fallbackModel.trim(), summarizeError(fallbackEx));
+                }
+            }
             return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
         }
+    }
+
+    private GeminiGenerationResult callModel(String modelName, String apiKey, Map<String, Object> requestBody) {
+        String responseString = restClient.post()
+                .uri("/models/{model}:generateContent", modelName)
+                .header("x-goog-api-key", apiKey)
+                .body(requestBody)
+                .retrieve()
+                .body(String.class);
+
+        return parseGeminiResponse(responseString);
+    }
+
+    private String summarizeError(Exception ex) {
+        if (ex instanceof RestClientResponseException httpEx) {
+            String body = httpEx.getResponseBodyAsString();
+            String compactBody = body != null ? body.replaceAll("\\s+", " ").trim() : "";
+            if (compactBody.length() > 300) {
+                compactBody = compactBody.substring(0, 300) + "...";
+            }
+            return "HTTP " + httpEx.getStatusCode().value() + (compactBody.isEmpty() ? "" : ": " + compactBody);
+        }
+        return ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
     }
 
     GeminiGenerationResult parseGeminiResponse(String responseJson) {

@@ -21,6 +21,8 @@ public class RAGProperties {
         private String apiKey = "";
         private String embeddingApiKey = "";
         private String model = "gemini-2.5-flash";
+        private String fallbackModel = "gemini-2.5-flash";
+        private int llmTimeoutMs = 12000;
         private String embeddingModel = "gemini-embedding-001";
         private int embeddingDimensions = 1024;
         private int embeddingTimeoutMs = 2500;

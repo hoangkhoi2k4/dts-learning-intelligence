@@ -7,9 +7,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.ClientHttpRequest;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.mock.http.client.MockClientHttpResponse;
+import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -139,5 +150,86 @@ class GeminiLLMClientTest {
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> client.parseGeminiResponse(json));
         assertInstanceOf(IllegalStateException.class, ex.getCause());
+    }
+
+    @Test
+    @DisplayName("Tự động chuyển sang fallbackModel khi model chính trả 503/429")
+    void switchesToFallbackModelWhenPrimaryReturns503() {
+        properties.getGemini().setApiKey("test-key");
+        properties.getGemini().setModel("gemini-flash-lite-latest");
+        properties.getGemini().setFallbackModel("gemini-2.5-flash");
+
+        String successJson = """
+                {
+                  "candidates": [
+                    {
+                      "finishReason": "STOP",
+                      "content": {"parts": [{"text": "1. TRẢ LỜI TRỰC DIỆN: Phạt từ 6 đến 40 triệu đồng."}]}
+                    }
+                  ],
+                  "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20, "totalTokenCount": 70}
+                }
+                """;
+
+        AtomicInteger calls = new AtomicInteger(0);
+        RestClient stubClient = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    MockClientHttpRequest req = new MockClientHttpRequest(method, uri);
+                    int idx = calls.incrementAndGet();
+                    ClientHttpResponse resp = idx == 1
+                            ? new MockClientHttpResponse("{\"error\":{\"code\":503,\"message\":\"overloaded\"}}".getBytes(StandardCharsets.UTF_8), HttpStatus.SERVICE_UNAVAILABLE)
+                            : new MockClientHttpResponse(successJson.getBytes(StandardCharsets.UTF_8), HttpStatus.OK);
+                    resp.getHeaders().add(HttpHeaders.CONTENT_TYPE, "application/json");
+                    return new ClientHttpRequest() {
+                        @Override public ClientHttpResponse execute() { return resp; }
+                        @Override public java.io.OutputStream getBody() throws java.io.IOException { return req.getBody(); }
+                        @Override public HttpHeaders getHeaders() { return req.getHeaders(); }
+                        @Override public org.springframework.http.HttpMethod getMethod() { return req.getMethod(); }
+                        @Override public java.net.URI getURI() { return req.getURI(); }
+                        @Override public Map<String, Object> getAttributes() { return req.getAttributes(); }
+                    };
+                })
+                .build();
+
+        GeminiLLMClient llmClient = new GeminiLLMClient(properties, new ObjectMapper(), stubClient);
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("100/2019/NĐ-CP")
+                .article("5")
+                .content("Nội dung nồng độ cồn")
+                .build();
+
+        GeminiGenerationResult result = llmClient.generateAnswer("Nồng độ cồn phạt bao nhiêu?", List.of(doc), "");
+
+        assertEquals(2, calls.get());
+        assertFalse(result.isFallback());
+        assertEquals("1. TRẢ LỜI TRỰC DIỆN: Phạt từ 6 đến 40 triệu đồng.", result.getAnswerText());
+    }
+
+    @Test
+    @DisplayName("Rơi về deterministic fallback khi cả model chính và fallbackModel đều lỗi")
+    void fallsBackToDeterministicContextWhenBothModelsFail() {
+        properties.getGemini().setApiKey("test-key");
+        properties.getGemini().setModel("gemini-flash-lite-latest");
+        properties.getGemini().setFallbackModel("gemini-2.5-flash");
+
+        RestClient failingClient = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    throw new org.springframework.web.client.ResourceAccessException("Timeout");
+                })
+                .build();
+
+        GeminiLLMClient llmClient = new GeminiLLMClient(properties, new ObjectMapper(), failingClient);
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("100/2019/NĐ-CP")
+                .article("5")
+                .content("Nội dung nồng độ cồn")
+                .build();
+
+        GeminiGenerationResult result = llmClient.generateAnswer("Nồng độ cồn phạt bao nhiêu?", List.of(doc), "");
+
+        assertTrue(result.isFallback());
+        assertTrue(result.getAnswerText().contains("100/2019/NĐ-CP"));
     }
 }
