@@ -48,11 +48,28 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                 END $$;
             """);
 
-            // 3. Tự động tạo cột embedding_gemini (1024-dim) và Vector HNSW Index nếu có extension vector
+            // 3. Tự động chuẩn hóa cột embedding (TEXT -> VECTOR(1024)), tạo cột embedding_gemini (1024-dim) và Vector HNSW Index nếu có extension vector
             jdbcTemplate.execute("""
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'legal_knowledge_chunk') THEN
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'legal_knowledge_chunk'
+                              AND column_name = 'embedding'
+                              AND udt_name <> 'vector'
+                        ) THEN
+                            BEGIN
+                                ALTER TABLE legal_knowledge_chunk
+                                ALTER COLUMN embedding TYPE VECTOR(1024)
+                                USING CASE
+                                    WHEN embedding IS NULL OR btrim(embedding) = '' THEN NULL
+                                    ELSE btrim(embedding)::vector
+                                END;
+                            EXCEPTION WHEN OTHERS THEN
+                                NULL;
+                            END;
+                        END IF;
                         BEGIN
                             CREATE INDEX IF NOT EXISTS idx_legal_knowledge_embedding 
                             ON legal_knowledge_chunk USING hnsw (embedding vector_cosine_ops);

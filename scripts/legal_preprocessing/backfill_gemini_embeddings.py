@@ -268,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with conn.cursor() as cur:
             if not args.dry_run:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
                 cur.execute(
                     f"ALTER TABLE legal_knowledge_chunk ADD COLUMN IF NOT EXISTS embedding_gemini VECTOR({args.dimensions});"
                 )
