@@ -14,10 +14,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 @Configuration
-@ConditionalOnProperty(name = "dts.kafka.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "dts.kafka.enabled", havingValue = "true", matchIfMissing = false)
 public class KafkaConsumerConfig {
 
-    @Value("${spring.kafka.bootstrap-servers:103.20.96.85:9092}")
+    @Value("${spring.kafka.bootstrap-servers}")
     private String bootstrapServers;
 
     @Value("${spring.kafka.consumer.group-id:dts-learning-intelligence-group}")

@@ -1,10 +1,13 @@
 package com.dts.dts_learning_intelligence.rag.config;
 
+import org.springframework.context.annotation.Profile;
+
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+@Profile("!local")
 @Configuration
 @ConfigurationProperties(prefix = "dts.rag")
 @Getter

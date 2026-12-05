@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8091}
 
 spring:
@@ -6,36 +7,54 @@ spring:
     name: dts-learning-intelligence
 
   datasource:
-    url: jdbc:postgresql://${DB_HOST:103.20.96.85}:${DB_PORT:5434}/${DB_NAME:dts_learning_intelligence}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:K59Ptl*100504}
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
-      ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+    default-schema: public
+    schemas:
+      - public
+    table: flyway_schema_history
+    baseline-version: "1"
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    validate-migration-naming: true
+    clean-disabled: true
+    out-of-order: false
+
+  sql:
+    init:
+      mode: never
 
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:103.20.96.85:9092}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
     consumer:
-      group-id: dts-learning-intelligence-group
+      group-id: ${KAFKA_CONSUMER_GROUP:dts-learning-intelligence-group}
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 dts:
   practice:
-    mock-enabled: true
-    base-url: http://localhost:8082 # URL nội bộ của service dts-practice
+    mock-enabled: ${DTS_PRACTICE_MOCK_ENABLED:false}
+    base-url: ${DTS_PRACTICE_BASE_URL:http://127.0.0.1:8082}
+
   kafka:
-    enabled: ${DTS_KAFKA_ENABLED:true} # Mặc định bật để tự động nhận event từ topic
+    enabled: ${DTS_KAFKA_ENABLED:false}
     topics:
-      learning-progress: dts.practice.learning-progress.v1
+      learning-progress: ${DTS_KAFKA_TOPICS_LEARNING_PROGRESS:dts.practice.learning-progress.v1}
+
   rag:
     enabled: ${RAG_ENABLED:true}
     gemini:
@@ -48,3 +67,7 @@ dts:
       rate-limit-per-minute: ${RAG_RATE_LIMIT_PER_MINUTE:5}
       daily-max-queries: ${RAG_DAILY_MAX_QUERIES:30}
       daily-max-tokens: ${RAG_DAILY_MAX_TOKENS:40000}
+
+jwt:
+  access-secret: ${JWT_ACCESS_SECRET:}
+  issuer: ${JWT_ISSUER:dts-identity-service}

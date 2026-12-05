@@ -1,10 +1,13 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+@Profile("!local")
 @Service
 public class CitationValidatorService {
 

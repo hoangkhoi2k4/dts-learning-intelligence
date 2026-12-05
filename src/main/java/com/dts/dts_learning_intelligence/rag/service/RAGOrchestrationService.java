@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.dto.*;
 import com.dts.dts_learning_intelligence.rag.util.VietnameseQueryCleaner;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Profile("!local")
 @Service
 @RequiredArgsConstructor
 @Slf4j

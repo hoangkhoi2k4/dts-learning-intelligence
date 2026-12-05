@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.dto.QuestionDetailDto;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +18,7 @@ import java.util.Optional;
 /**
  * Tra cứu thông tin chi tiết câu hỏi lý thuyết từ cơ sở dữ liệu dts_practice.
  */
+@Profile("!local")
 @Service
 @Slf4j
 public class PracticeQuestionLookupService {
@@ -24,10 +27,10 @@ public class PracticeQuestionLookupService {
     private final ObjectMapper objectMapper;
 
     public PracticeQuestionLookupService(
-            @Value("${DB_HOST:103.20.96.85}") String host,
-            @Value("${DB_PORT:5434}") String port,
-            @Value("${DB_USERNAME:postgres}") String username,
-            @Value("${DB_PASSWORD:K59Ptl*100504}") String password,
+            @Value("${DB_HOST}") String host,
+            @Value("${DB_PORT}") String port,
+            @Value("${DB_USERNAME}") String username,
+            @Value("${DB_PASSWORD}") String password,
             ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
         DriverManagerDataSource dataSource = new DriverManagerDataSource();

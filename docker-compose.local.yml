@@ -1,0 +1,36 @@
+# Isolated disposable foundation test. Not the existing DTS development database.
+services:
+  ai-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: dts_learning_intelligence
+      POSTGRES_USER: dts_ai
+      POSTGRES_PASSWORD: ${DTS_AI_LOCAL_DB_PASSWORD:?Local password required}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dts_ai -d dts_learning_intelligence"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [foundation]
+  ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DATASOURCE_URL: jdbc:postgresql://ai-db:5432/dts_learning_intelligence
+      DTS_AI_LOCAL_DB_PASSWORD: ${DTS_AI_LOCAL_DB_PASSWORD:?Local password required}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Local test JWT key required}
+      DTS_AI_LOCAL_CONTAINER: "true"
+      SERVER_ADDRESS: 0.0.0.0
+      # Profile YAML has an explicit address, env overrides it.
+    depends_on:
+      ai-db:
+        condition: service_healthy
+    mem_limit: 768m
+    networks: [foundation]
+networks:
+  foundation:
+    internal: true

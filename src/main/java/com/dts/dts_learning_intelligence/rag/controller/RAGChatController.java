@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.controller;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatResponseDto;
 import com.dts.dts_learning_intelligence.rag.service.RAGOrchestrationService;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 import java.util.UUID;
 
+@Profile("!local")
 @RestController
 @RequestMapping("/api/learning-intelligence/v1/rag")
 @RequiredArgsConstructor

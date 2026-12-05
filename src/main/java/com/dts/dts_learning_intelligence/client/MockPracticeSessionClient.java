@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 @Component
-@ConditionalOnProperty(name = "dts.practice.mock-enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "dts.practice.mock-enabled", havingValue = "true", matchIfMissing = false)
 public class MockPracticeSessionClient implements PracticeSessionClient {
 
     @Override

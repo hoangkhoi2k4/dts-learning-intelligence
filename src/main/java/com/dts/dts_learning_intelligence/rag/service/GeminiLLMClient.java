@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.GeminiGenerationResult;
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+@Profile("!local")
 @Service
 @Slf4j
 public class GeminiLLMClient {

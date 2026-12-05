@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.entity.QuestionSkillMapping;
 import com.dts.dts_learning_intelligence.entity.SkillTaxonomy;
 import com.dts.dts_learning_intelligence.rag.util.VietnameseQueryCleaner;
@@ -11,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+@Profile("!local")
 @Service
 @RequiredArgsConstructor
 @Slf4j

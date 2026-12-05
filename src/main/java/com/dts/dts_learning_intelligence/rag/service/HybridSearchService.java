@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.dto.LegalSourceDto;
 import com.dts.dts_learning_intelligence.rag.dto.ScoredDocumentDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
@@ -11,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 
+@Profile("!local")
 @Service
 @RequiredArgsConstructor
 @Slf4j

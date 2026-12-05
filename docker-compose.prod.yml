@@ -8,22 +8,31 @@ services:
     ports:
       - "8091:8091"
     environment:
-      - SERVER_PORT=8091
-      - DB_HOST=103.20.96.85
-      - DB_PORT=5434
-      - DB_NAME=dts_learning_intelligence
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=K59Ptl*100504
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-      - DTS_KAFKA_ENABLED=true
-      - DTS_KAFKA_TOPICS_LEARNING_PROGRESS=dts.practice.learning-progress.v1
-      - DTS_PRACTICE_MOCK_ENABLED=true
-      - DTS_PRACTICE_BASE_URL=http://dts-practice:8082
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
+      SERVER_ADDRESS: "0.0.0.0"
+      SERVER_PORT: "8091"
+
+      DB_HOST: "${DB_HOST:?DB_HOST is required}"
+      DB_PORT: "${DB_PORT:?DB_PORT is required}"
+      DB_NAME: "${DB_NAME:?DB_NAME is required}"
+      DB_USERNAME: "${DB_USERNAME:?DB_USERNAME is required}"
+      DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD is required}"
+
+      KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:?KAFKA_BOOTSTRAP_SERVERS is required}"
+      DTS_KAFKA_ENABLED: "${DTS_KAFKA_ENABLED:-true}"
+      DTS_KAFKA_TOPICS_LEARNING_PROGRESS: "${DTS_KAFKA_TOPICS_LEARNING_PROGRESS:-dts.practice.learning-progress.v1}"
+
+      DTS_PRACTICE_MOCK_ENABLED: "false"
+      DTS_PRACTICE_BASE_URL: "${DTS_PRACTICE_BASE_URL:-http://dts-practice:8082}"
+
+      RAG_ENABLED: "${RAG_ENABLED:-true}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-flash-lite-latest}"
+
     mem_limit: 400m
+
     extra_hosts:
-      - "kafka:103.20.96.85"
+      - "kafka:${KAFKA_HOST_IP:?KAFKA_HOST_IP is required}"
+
     networks:
       - dts-network
 

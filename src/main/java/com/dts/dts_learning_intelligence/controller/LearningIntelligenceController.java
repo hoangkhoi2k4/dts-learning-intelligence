@@ -9,6 +9,7 @@ import com.dts.dts_learning_intelligence.service.EvidenceIngestionAndProfilingSe
 import com.dts.dts_learning_intelligence.service.StudyPlanOrchestrationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -32,9 +33,9 @@ public class LearningIntelligenceController {
     private static final String DEFAULT_TAXONOMY_VERSION = "tax-v1.0";
 
     // 1. Xem hồ sơ năng lực theo kỹ năng (Mục 10.2)
-    @GetMapping("/me/profile")
+    @GetMapping(value = "/me/profile", params = "!domain")
     public ResponseEntity<?> getMyProfile(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestParam(defaultValue = "B") String licenseClass) {
         var existingProfiles = profileRepo.findByUserIdAndLicenseClassAndBankVersionAndTaxonomyVersion(
                 userId, licenseClass, DEFAULT_BANK_VERSION, DEFAULT_TAXONOMY_VERSION);
@@ -89,9 +90,9 @@ public class LearningIntelligenceController {
     }
 
     // 2. Xem gợi ý câu hỏi và lý do (Mục 10.2)
-    @GetMapping("/me/recommendations")
+    @GetMapping(value = "/me/recommendations", params = "!domain")
     public ResponseEntity<?> getRecommendations(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestParam(defaultValue = "B") String licenseClass,
             @RequestParam(defaultValue = "5") int limit) {
         var items = recommendationService.selectTopQuestions(userId, licenseClass, DEFAULT_BANK_VERSION, DEFAULT_TAXONOMY_VERSION, limit);
@@ -101,7 +102,7 @@ public class LearningIntelligenceController {
     // 3. Tạo kế hoạch học tập theo mục tiêu (Mục 10.2)
     @PostMapping("/me/plans")
     public ResponseEntity<?> createStudyPlan(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestBody CreatePlanRequest req) {
         int count = (req.targetQuestionCount() != null && req.targetQuestionCount() > 0) ? req.targetQuestionCount() : 5;
         String license = (req.licenseClass() != null) ? req.licenseClass() : "B";
@@ -111,7 +112,7 @@ public class LearningIntelligenceController {
     // 4. Bắt đầu phiên luyện tập thực tế (Mục 10.2 - Hỗ trợ Idempotency)
     @PostMapping("/me/plans/{planId}/start")
     public ResponseEntity<?> startPlan(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
             @PathVariable UUID planId) {
         return ResponseEntity.ok(planService.startPlanSession(userId, planId, idempotencyKey));
@@ -120,7 +121,7 @@ public class LearningIntelligenceController {
     // 5. Danh sách kỹ năng đến hạn ôn chống quên (Mục 10.2)
     @GetMapping("/me/reviews/due")
     public ResponseEntity<?> getDueReviews(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestParam(defaultValue = "B") String licenseClass) {
         var allProfiles = profileRepo.findByUserIdAndLicenseClassAndBankVersionAndTaxonomyVersion(
                 userId, licenseClass, DEFAULT_BANK_VERSION, DEFAULT_TAXONOMY_VERSION);
@@ -132,12 +133,6 @@ public class LearningIntelligenceController {
     }
 
     // 6. [MOCK ENDPOINT] Giả lập dts-practice bắn Learning Event sang để test
-    @PostMapping("/internal/mock/events")
-    public ResponseEntity<?> ingestMockEvent(@RequestBody LearningEventDto event) {
-        ingestionService.processLearningEvent(event);
-        return ResponseEntity.ok(Map.of("status", "PROCESSED", "eventId", event.getEventId()));
-    }
-
     @PostMapping("/internal/mock/batch-events")
     public ResponseEntity<?> ingestMockBatchEvent(@RequestBody ExamAttemptSubmittedEventDto batchEvent) {
         if (batchEvent.getItems() != null) {
@@ -176,7 +171,7 @@ public class LearningIntelligenceController {
 
     @PostMapping("/me/plans/{planId}/skip")
     public ResponseEntity<?> skipPlan(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @PathVariable UUID planId) {
         return ResponseEntity.ok(planService.skipPlan(userId, planId));
     }
@@ -184,7 +179,7 @@ public class LearningIntelligenceController {
     // 7. Tạo danh sách phát tình huống mô phỏng rèn luyện các điểm yếu nhất
     @PostMapping("/me/simulation-playlists")
     public ResponseEntity<?> createSimulationPlaylist(
-            @RequestHeader("X-User-Id") UUID userId,
+            @AuthenticationPrincipal UUID userId,
             @RequestBody(required = false) CreateSimulationPlaylistRequest req) {
         String license = (req != null && req.licenseClass() != null) ? req.licenseClass() : "B";
         int limit = (req != null && req.limit() != null && req.limit() > 0) ? req.limit() : 10;

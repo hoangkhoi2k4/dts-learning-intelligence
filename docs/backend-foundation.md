@@ -1,0 +1,15 @@
+# AI backend foundation — local only
+
+Baseline V1 is immutable. It describes the nine legacy tables, including two RAG tables, for clean installation. For an existing database, baseline V1 only after an exact schema comparison. V2 creates `learning_intelligence` beside `public`; no legacy table or RAG table is moved or overwritten. Future migrations add tables in dependency order (knowledge, ingestion, assessment, recommendation, execution, planner/review). New AI entities must specify schema explicitly. No policies are seeded or activated. Typed policy implementations, checksum canonicalization and approval are implemented with the corresponding domain modules.
+
+Modules: knowledge / ingestion / assessment / recommendation / execution / planner / review / integration (API, source adapters, health). Existing prototype services and entities remain for compatibility and controlled migration; package-info is a boundary declaration, not an implementation of the future algorithms.
+
+Local host: PostgreSQL 15 on 127.0.0.1:5439, dts_ai, dts_learning_intelligence. Set DTS_AI_LOCAL_DB_PASSWORD and JWT_ACCESS_SECRET in the current terminal, never in Git. Run `mvn spring-boot:run -Dspring-boot.run.profiles=local` (quote the -D argument in PowerShell). Use only the Local Identity access key for later genuine integration. Do not use a production secret. Flyway runs before Hibernate validate. No automatic baseline/clean. Do not modify V1.
+
+The Local guard restricts effective connection settings before bean creation. The disposable Docker smoke uses a separate internal network, no published ports and temporary DB data. Never run production compose for Local tests. Existing seven DTS databases and MinIO are outside scope.
+
+Local health: `/actuator/health/liveness` reports process liveness; `/actuator/health/readiness` includes DB, schema and source contract state. Readiness is intentionally 503 until verified source adapters exist. `/actuator/health/foundation` checks process, DB and schema without asserting upstream readiness. The old AI write routes and internal mock routes are denied by security; old read profile routes are provisional, not V2 contract. Do not expose this foundation to students.
+
+Run targeted `mvn -B -ntp clean test -Dtest=LearningIntelligenceFoundationTest` with DTS_AI_TEST_DB_PASSWORD. Test creates and removes only its own randomly named temporary databases; no test writes to main. CI runs this suite against isolated PG15. Legacy integration tests are not part of this suite and must be audited before running unfiltered Maven tests. No CI deployment job.
+
+Deferred / not accepted: production migration/runtime role separation (Local uses bootstrap owner), RAG production regression, Gateway header stripping and actual Identity JWT/capability contract, Kafka/Practice authoritative event and catalog, resource benchmark, old data reconciliation, full API error contract, full typed policy activation. Production Flyway remains disabled until explicit review. Existing RAG credentials exposed in Git history require owner rotation. Do not deploy or merge main without approval.

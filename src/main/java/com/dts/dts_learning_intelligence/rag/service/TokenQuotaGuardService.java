@@ -1,5 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import org.springframework.context.annotation.Profile;
+
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.entity.UserRagUsage;
 import com.dts.dts_learning_intelligence.rag.exception.DailyQuotaExceededException;
@@ -20,6 +22,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Profile("!local")
 @Service
 @RequiredArgsConstructor
 @Slf4j

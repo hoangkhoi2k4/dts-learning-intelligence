@@ -5,3 +5,8 @@ target/*
 *.iml
 *.log
 .DS_Store
+
+# Exclude local credentials and archives
+.env
+.env.*
+*.tar

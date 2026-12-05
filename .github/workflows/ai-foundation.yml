@@ -1,0 +1,34 @@
+name: AI foundation CI
+on:
+  pull_request:
+  push:
+    branches: ["feat/ai-personalization"]
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: dts_ai
+          POSTGRES_PASSWORD: ci-only-isolated-fixture-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd "pg_isready -U dts_ai -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DTS_AI_TEST_DB_PASSWORD: ci-only-isolated-fixture-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -B -ntp clean test -Dtest=LearningIntelligenceFoundationTest
+      - run: mvn -B -ntp -DskipTests package
+      - run: docker build -t dts-ai-foundation-ci .

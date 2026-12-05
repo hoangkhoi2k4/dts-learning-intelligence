@@ -1,0 +1,75 @@
+server:
+  address: 127.0.0.1
+  port: 8091
+
+DB_HOST: 127.0.0.1
+DB_PORT: 5439
+DB_NAME: dts_learning_intelligence
+DB_USERNAME: dts_ai
+DB_PASSWORD: ${DTS_AI_LOCAL_DB_PASSWORD}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5439/dts_learning_intelligence
+    username: dts_ai
+    password: ${DTS_AI_LOCAL_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 5000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    clean-disabled: true
+
+  sql:
+    init:
+      mode: never
+
+  kafka:
+    bootstrap-servers: 127.0.0.1:9092
+    consumer:
+      group-id: dts-learning-intelligence-local
+      auto-offset-reset: latest
+    listener:
+      auto-startup: false
+
+dts:
+  practice:
+    mock-enabled: false
+    base-url: http://127.0.0.1:8082
+
+  kafka:
+    enabled: false
+
+  rag:
+    enabled: false
+    gemini:
+      api-key: ""
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        foundation:
+          include: readinessState,db,aiSchema
+        readiness:
+          include: readinessState,db,aiSchema,aiSource
+logging:
+  pattern:
+    level: "%5p [correlation=%X{correlationId:-}]"
