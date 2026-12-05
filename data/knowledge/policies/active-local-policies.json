@@ -1,0 +1,193 @@
+{
+  "format": "dts-ai-policy-reference-v1",
+  "source_scope": "LOCAL",
+  "production_approval": "REQUIRED",
+  "policies": [
+    {
+      "domain": "COMMON",
+      "status": "ACTIVE",
+      "version": "local-planner-v1",
+      "checksum": "36a7e7ffaafe4ccd528a1b46508f48a5ab51fdb59cba11cbba0425469893b125",
+      "parameters": {
+        "maximumItems": 6,
+        "maximumDailyMinutes": 120,
+        "minimumDailyMinutes": 5
+      },
+      "policy_type": "PLANNER"
+    },
+    {
+      "domain": "SIMULATION",
+      "status": "ACTIVE",
+      "version": "local-simulation-v21",
+      "checksum": "78dca9882ae00c34c104a720d87717f83f1544dff0271653c62d448c0186c804",
+      "parameters": {
+        "high": {
+          "days": 2,
+          "weight": 4.0,
+          "coverage": 0.3,
+          "distinct": 5,
+          "sessions": 3,
+          "maxRepeatShare": 0.5
+        },
+        "medium": {
+          "days": 1,
+          "weight": 2.5,
+          "coverage": 0.15,
+          "distinct": 3,
+          "sessions": 2,
+          "maxRepeatShare": 0.7
+        },
+        "trendDays": 14,
+        "windowDays": 90,
+        "halfLifeDays": 30,
+        "priorFailure": 2.0,
+        "priorSuccess": 2.0,
+        "trendDistinct": 3,
+        "trendSessions": 2,
+        "smallPoolLimit": 3,
+        "trendThreshold": 0.1,
+        "highScoreTarget": 4,
+        "theoryThreshold": 0.7,
+        "contentWeightCap": 2.0,
+        "scoreUnknownReaction": false,
+        "simulationMediumDays": 2,
+        "simulationHighThreshold": 0.6,
+        "simulationQualityThreshold": 0.65
+      },
+      "policy_type": "ASSESSMENT"
+    },
+    {
+      "domain": "SIMULATION",
+      "status": "ACTIVE",
+      "version": "local-simulation-v21",
+      "checksum": "372ae1e61c4ba453ee90e063b12f7faedcc6443ab62fec78dbf7dfdced626f0b",
+      "parameters": {
+        "coldQuota": [
+          0,
+          0,
+          70,
+          30
+        ],
+        "mixedQuota": [
+          40,
+          30,
+          20,
+          10
+        ],
+        "maximumCount": 30,
+        "minimumCount": 2,
+        "allowShortfall": true,
+        "expiresMinutes": 30,
+        "theorySecondsPerQuestion": 60
+      },
+      "policy_type": "RECOMMENDATION"
+    },
+    {
+      "domain": "SIMULATION",
+      "status": "ACTIVE",
+      "version": "local-simulation-v21",
+      "checksum": "59d0a798bae6cd7001b4d20b6a21d8f0652950d4c36486c8b8d7c151bc3822c3",
+      "parameters": {
+        "intervalDays": [
+          1,
+          3,
+          7,
+          14
+        ],
+        "simulationWindowDays": 90,
+        "simulationMinimumDays": 2,
+        "theoryMinimumDistinct": 2,
+        "simulationMinimumScore": 4,
+        "simulationMinimumDistinct": 2
+      },
+      "policy_type": "REVIEW"
+    },
+    {
+      "domain": "THEORY",
+      "status": "ACTIVE",
+      "version": "theory-workflow-fixture-v1",
+      "checksum": "78dca9882ae00c34c104a720d87717f83f1544dff0271653c62d448c0186c804",
+      "parameters": {
+        "high": {
+          "days": 2,
+          "weight": 4.0,
+          "coverage": 0.3,
+          "distinct": 5,
+          "sessions": 3,
+          "maxRepeatShare": 0.5
+        },
+        "medium": {
+          "days": 1,
+          "weight": 2.5,
+          "coverage": 0.15,
+          "distinct": 3,
+          "sessions": 2,
+          "maxRepeatShare": 0.7
+        },
+        "trendDays": 14,
+        "windowDays": 90,
+        "halfLifeDays": 30,
+        "priorFailure": 2.0,
+        "priorSuccess": 2.0,
+        "trendDistinct": 3,
+        "trendSessions": 2,
+        "smallPoolLimit": 3,
+        "trendThreshold": 0.1,
+        "highScoreTarget": 4,
+        "theoryThreshold": 0.7,
+        "contentWeightCap": 2.0,
+        "scoreUnknownReaction": false,
+        "simulationMediumDays": 2,
+        "simulationHighThreshold": 0.6,
+        "simulationQualityThreshold": 0.65
+      },
+      "policy_type": "ASSESSMENT"
+    },
+    {
+      "domain": "THEORY",
+      "status": "ACTIVE",
+      "version": "theory-workflow-fixture-v1",
+      "checksum": "372ae1e61c4ba453ee90e063b12f7faedcc6443ab62fec78dbf7dfdced626f0b",
+      "parameters": {
+        "coldQuota": [
+          0,
+          0,
+          70,
+          30
+        ],
+        "mixedQuota": [
+          40,
+          30,
+          20,
+          10
+        ],
+        "maximumCount": 30,
+        "minimumCount": 2,
+        "allowShortfall": true,
+        "expiresMinutes": 30,
+        "theorySecondsPerQuestion": 60
+      },
+      "policy_type": "RECOMMENDATION"
+    },
+    {
+      "domain": "THEORY",
+      "status": "ACTIVE",
+      "version": "theory-workflow-fixture-v1",
+      "checksum": "59d0a798bae6cd7001b4d20b6a21d8f0652950d4c36486c8b8d7c151bc3822c3",
+      "parameters": {
+        "intervalDays": [
+          1,
+          3,
+          7,
+          14
+        ],
+        "simulationWindowDays": 90,
+        "simulationMinimumDays": 2,
+        "theoryMinimumDistinct": 2,
+        "simulationMinimumScore": 4,
+        "simulationMinimumDistinct": 2
+      },
+      "policy_type": "REVIEW"
+    }
+  ]
+}
