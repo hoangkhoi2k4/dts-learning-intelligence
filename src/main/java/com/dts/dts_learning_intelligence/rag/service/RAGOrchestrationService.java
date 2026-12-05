@@ -24,6 +24,7 @@ public class RAGOrchestrationService {
     private final QueryEmbeddingFailoverService queryEmbeddingFailoverService;
     private final GeminiLLMClient geminiLLMClient;
     private final CitationValidatorService citationValidatorService;
+    private final RagChatHistoryService chatHistoryService;
 
     public RAGChatResponseDto processChat(UUID userId, RAGChatRequestDto request) {
         // 1. Chốt chặn Token: Tần suất (5 câu/phút) và Hạn ngạch ngày (30 câu/ngày)
@@ -94,13 +95,23 @@ public class RAGOrchestrationService {
         }
         int remainingQueries = quotaGuardService.getRemainingQueries(userId);
 
-        // 9. Tạo danh sách hành động gợi ý (Suggested Actions)
+        // 9. Tạo danh sách hành động gợi ý & Lưu lịch sử hỏi đáp
+        String resolvedContextUsed = contextSnippet.isBlank() ? "GENERAL" : request.getContextType();
+        UUID historyId = chatHistoryService.saveHistory(
+                userId,
+                request,
+                genResult.getAnswerText(),
+                sources,
+                resolvedContextUsed,
+                genResult.isFallback()
+        );
         List<String> suggestedActions = buildSuggestedActions(request.getContextType());
 
         return RAGChatResponseDto.builder()
+                .historyId(historyId)
                 .answer(genResult.getAnswerText())
                 .sources(sources)
-                .contextUsed(contextSnippet.isBlank() ? "GENERAL" : request.getContextType())
+                .contextUsed(resolvedContextUsed)
                 .remainingDailyQueries(remainingQueries)
                 .isFallback(genResult.isFallback())
                 .suggestedActions(suggestedActions)
@@ -171,17 +182,9 @@ public class RAGOrchestrationService {
     }
 
     private List<String> buildSuggestedActions(String contextType) {
-        List<String> actions = new ArrayList<>();
         if ("THEORY_QUESTION".equalsIgnoreCase(contextType)) {
-            actions.add("Quay lại câu hỏi đang luyện");
-            actions.add("Xem bài ôn liên quan");
-        } else if ("THEORY_SKILL".equalsIgnoreCase(contextType)) {
-            actions.add("Luyện tập củng cố kỹ năng này");
-            actions.add("Xem hồ sơ năng lực");
-        } else {
-            actions.add("Hỏi tiếp về luật giao thông");
-            actions.add("Xem gợi ý học tập AI");
+            return List.of("Quay lại câu hỏi đang luyện", "Xem bài ôn liên quan");
         }
-        return actions;
+        return List.of();
     }
 }

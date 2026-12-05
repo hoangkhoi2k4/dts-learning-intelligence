@@ -34,6 +34,8 @@ class RAGOrchestrationServiceTest {
     private GeminiLLMClient geminiLLMClient;
     @Mock
     private CitationValidatorService citationValidatorService;
+    @Mock
+    private RagChatHistoryService chatHistoryService;
 
     private RAGOrchestrationService orchestrationService;
 
@@ -46,7 +48,8 @@ class RAGOrchestrationServiceTest {
                 hybridSearchService,
                 queryEmbeddingFailoverService,
                 geminiLLMClient,
-                citationValidatorService
+                citationValidatorService,
+                chatHistoryService
         );
     }
 
@@ -178,5 +181,6 @@ class RAGOrchestrationServiceTest {
         assertFalse(response.isFallback());
         verify(queryEmbeddingFailoverService).embedQuery("Uống bia lái xe máy có bị tước bằng không?");
         verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3));
+        verify(chatHistoryService).saveHistory(eq(userId), eq(request), anyString(), anyList(), eq("GENERAL"), eq(false));
     }
 }

@@ -48,3 +48,18 @@ CREATE TABLE IF NOT EXISTS user_rag_usage (
     CONSTRAINT uk_user_rag_usage UNIQUE(user_id, usage_date)
 );
 CREATE INDEX IF NOT EXISTS idx_user_rag_usage_date ON user_rag_usage(user_id, usage_date);
+
+-- 4. Bảng lưu lịch sử hỏi đáp Trợ lý AI theo từng câu hỏi của học viên
+CREATE TABLE IF NOT EXISTS rag_chat_history (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    sources JSONB,
+    context_type VARCHAR(30) DEFAULT 'GENERAL',
+    context_ref_id VARCHAR(100),
+    is_fallback BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_rag_chat_history_user_time
+    ON rag_chat_history (user_id, created_at DESC);

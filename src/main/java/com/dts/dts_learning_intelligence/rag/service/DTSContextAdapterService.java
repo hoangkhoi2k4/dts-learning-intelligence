@@ -40,13 +40,6 @@ public class DTSContextAdapterService {
                     }
                     return String.format("Học viên đang hỏi về câu hỏi lý thuyết số %d.", questionId);
                 }
-                case "THEORY_SKILL" -> {
-                    SkillTaxonomy skill = resolveSkill(contextRefId);
-                    if (skill != null) {
-                        return String.format("Học viên đang tìm hiểu kỹ năng: %s (%s).", skill.getSkillName(), skill.getSkillCode());
-                    }
-                    return String.format("Học viên đang tìm hiểu kỹ năng có mã: %s.", contextRefId);
-                }
                 case "SIMULATION_SCENARIO" -> {
                     return String.format("Học viên đang thắc mắc về tình huống mô phỏng video số %s.", contextRefId);
                 }
@@ -76,11 +69,6 @@ public class DTSContextAdapterService {
                     String skillName = resolveSkillName(mappingOpt.get().getPrimarySkillCode());
                     return VietnameseQueryCleaner.clean(skillName).rawKeywords();
                 }
-            } else if ("THEORY_SKILL".equalsIgnoreCase(contextType)) {
-                SkillTaxonomy skill = resolveSkill(contextRefId);
-                if (skill != null) {
-                    return VietnameseQueryCleaner.clean(skill.getSkillName()).rawKeywords();
-                }
             }
         } catch (Exception e) {
             log.warn("Could not extract search keywords for type {} with refId {}: {}", contextType, contextRefId, e.getMessage());
@@ -93,29 +81,5 @@ public class DTSContextAdapterService {
         return taxonomyRepository.findByTaxonomyVersionAndSkillCode(DEFAULT_TAXONOMY_VERSION, skillCode)
                 .map(SkillTaxonomy::getSkillName)
                 .orElse(skillCode);
-    }
-
-    private SkillTaxonomy resolveSkill(String skillRefId) {
-        if (skillRefId == null) return null;
-
-        // 1. Tìm chính xác theo skill_code
-        Optional<SkillTaxonomy> exact = taxonomyRepository.findByTaxonomyVersionAndSkillCode(DEFAULT_TAXONOMY_VERSION, skillRefId);
-        if (exact.isPresent()) return exact.get();
-
-        // 2. Tra cứu alias linh hoạt cho các mã hay dùng khi test
-        String normalized = skillRefId.toUpperCase();
-        String mappedCode = switch (normalized) {
-            case "SKILL_INTERSECTION_GIVE_WAY", "RIGHT_OF_WAY", "INTERSECTION" -> "RULE_RIGHT_OF_WAY";
-            case "ALCOHOL", "PROHIBITED" -> "RULE_PROHIBITED";
-            case "SPEED", "DISTANCE" -> "RULE_SPEED_DIST";
-            case "CONCEPT" -> "RULE_CONCEPT";
-            default -> null;
-        };
-
-        if (mappedCode != null) {
-            return taxonomyRepository.findByTaxonomyVersionAndSkillCode(DEFAULT_TAXONOMY_VERSION, mappedCode).orElse(null);
-        }
-
-        return null;
     }
 }

@@ -3,7 +3,9 @@ package com.dts.dts_learning_intelligence.rag.controller;
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.RAGChatResponseDto;
+import com.dts.dts_learning_intelligence.rag.dto.RagChatHistoryDto;
 import com.dts.dts_learning_intelligence.rag.service.RAGOrchestrationService;
+import com.dts.dts_learning_intelligence.rag.service.RagChatHistoryService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +22,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,6 +34,9 @@ class RAGChatControllerTest {
     @Mock
     private TokenQuotaGuardService quotaGuardService;
 
+    @Mock
+    private RagChatHistoryService chatHistoryService;
+
     private RAGProperties ragProperties;
     private RAGChatController controller;
 
@@ -39,7 +45,7 @@ class RAGChatControllerTest {
         ragProperties = new RAGProperties();
         ragProperties.getTokenLimits().setDailyMaxQueries(50);
         ragProperties.getTokenLimits().setRateLimitPerMinute(8);
-        controller = new RAGChatController(orchestrationService, quotaGuardService, ragProperties);
+        controller = new RAGChatController(orchestrationService, quotaGuardService, chatHistoryService, ragProperties);
     }
 
     @Test
@@ -87,5 +93,33 @@ class RAGChatControllerTest {
         assertEquals(25, responseEntity.getBody().get("remainingDailyQueries"));
         assertEquals(50, responseEntity.getBody().get("maxDailyQueries"));
         assertEquals(8, responseEntity.getBody().get("rateLimitPerMinute"));
+    }
+
+    @Test
+    @DisplayName("Endpoint /history trả về danh sách lịch sử và DELETE xóa theo userId")
+    void testHistoryEndpoints() {
+        UUID userId = UUID.randomUUID();
+        UUID historyId = UUID.randomUUID();
+        RagChatHistoryDto item = RagChatHistoryDto.builder()
+                .id(historyId)
+                .question("Vượt đèn đỏ phạt bao nhiêu?")
+                .answer("1. TRẢ LỜI TRỰC DIỆN...")
+                .contextType("GENERAL")
+                .build();
+
+        when(chatHistoryService.getHistory(userId, 20)).thenReturn(List.of(item));
+        when(chatHistoryService.deleteHistoryItem(userId, historyId)).thenReturn(true);
+
+        ResponseEntity<List<RagChatHistoryDto>> listResp = controller.getHistory(userId, 20);
+        assertEquals(200, listResp.getStatusCode().value());
+        assertEquals(1, listResp.getBody().size());
+        assertEquals(historyId, listResp.getBody().get(0).getId());
+
+        ResponseEntity<Void> deleteResp = controller.deleteHistoryItem(userId, historyId);
+        assertEquals(204, deleteResp.getStatusCode().value());
+
+        ResponseEntity<Void> clearResp = controller.clearHistory(userId);
+        assertEquals(204, clearResp.getStatusCode().value());
+        verify(chatHistoryService).clearHistory(userId);
     }
 }

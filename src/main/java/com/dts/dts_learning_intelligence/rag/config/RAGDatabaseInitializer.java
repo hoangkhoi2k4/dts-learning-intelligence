@@ -94,6 +94,17 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                 END $$;
             """);
 
+            // 4. Đảm bảo chỉ mục truy vấn lịch sử chat theo user_id và thời gian mới nhất
+            jdbcTemplate.execute("""
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'rag_chat_history') THEN
+                        CREATE INDEX IF NOT EXISTS idx_rag_chat_history_user_time
+                        ON rag_chat_history (user_id, created_at DESC);
+                    END IF;
+                END $$;
+            """);
+
             log.info("RAG database initialization completed successfully.");
         } catch (Exception e) {
             log.warn("Notice during RAG database initialization: {}. (System will continue to operate)", e.getMessage());
