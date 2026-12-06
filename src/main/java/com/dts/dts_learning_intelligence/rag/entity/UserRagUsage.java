@@ -39,6 +39,13 @@ public class UserRagUsage {
     private Integer queryCount = 0;
 
     @Builder.Default
+    @Column(name = "bonus_queries", nullable = false)
+    private Integer bonusQueries = 0;
+
+    @Column(name = "bonus_note", length = 255)
+    private String bonusNote;
+
+    @Builder.Default
     @Column(name = "total_tokens_consumed", nullable = false)
     private Integer totalTokensConsumed = 0;
 

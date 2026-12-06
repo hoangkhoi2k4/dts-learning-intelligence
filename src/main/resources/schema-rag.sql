@@ -43,11 +43,16 @@ CREATE TABLE IF NOT EXISTS user_rag_usage (
     user_id UUID NOT NULL,
     usage_date DATE NOT NULL,
     query_count INT DEFAULT 0,
+    bonus_queries INT NOT NULL DEFAULT 0,
+    bonus_note VARCHAR(255),
     total_tokens_consumed INT DEFAULT 0,
     last_requested_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_user_rag_usage UNIQUE(user_id, usage_date)
 );
+ALTER TABLE user_rag_usage ADD COLUMN IF NOT EXISTS bonus_queries INT NOT NULL DEFAULT 0;
+ALTER TABLE user_rag_usage ADD COLUMN IF NOT EXISTS bonus_note VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_user_rag_usage_date ON user_rag_usage(user_id, usage_date);
+CREATE INDEX IF NOT EXISTS idx_user_rag_usage_only_date ON user_rag_usage(usage_date, query_count DESC);
 
 -- 4. Bảng lưu lịch sử hỏi đáp Trợ lý AI theo từng câu hỏi của học viên
 CREATE TABLE IF NOT EXISTS rag_chat_history (

@@ -37,10 +37,11 @@ public class RAGChatController {
     @GetMapping("/quota")
     public ResponseEntity<Map<String, Object>> getQuota(@RequestHeader("X-User-Id") UUID userId) {
         int remaining = quotaGuardService.getRemainingQueries(userId);
+        int maxDailyQueries = quotaGuardService.getEffectiveDailyMaxQueries(userId);
         return ResponseEntity.ok(Map.of(
                 "userId", userId,
                 "remainingDailyQueries", remaining,
-                "maxDailyQueries", ragProperties.getTokenLimits().getDailyMaxQueries(),
+                "maxDailyQueries", maxDailyQueries,
                 "rateLimitPerMinute", ragProperties.getTokenLimits().getRateLimitPerMinute()
         ));
     }

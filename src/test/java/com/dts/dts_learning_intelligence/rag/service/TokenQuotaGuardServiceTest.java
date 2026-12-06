@@ -108,4 +108,43 @@ class TokenQuotaGuardServiceTest {
 
         assertThrows(DailyQuotaExceededException.class, () -> tokenQuotaGuardService.validateDailyQuota(userId));
     }
+
+    @Test
+    @DisplayName("Gia hạn bonusQueries mở rộng cả giới hạn câu hỏi và ngân sách token trong ngày")
+    void testBonusQueriesExtendDailyLimits() {
+        UUID userId = UUID.randomUUID();
+        UserRagUsage extendedUsage = UserRagUsage.builder()
+                .userId(userId)
+                .usageDate(LocalDate.now())
+                .queryCount(12)
+                .bonusQueries(5)
+                .totalTokensConsumed(5000)
+                .build();
+
+        when(usageRepository.findByUserIdAndUsageDate(eq(userId), any(LocalDate.class)))
+                .thenReturn(Optional.of(extendedUsage));
+
+        // Base 10 + bonus 5 = 15 queries; base 4000 + 5*1500 = 11500 tokens -> không bị chặn
+        assertDoesNotThrow(() -> tokenQuotaGuardService.validateDailyQuota(userId));
+        assertEquals(3, tokenQuotaGuardService.getRemainingQueries(userId));
+        assertEquals(15, tokenQuotaGuardService.getEffectiveDailyMaxQueries(userId));
+    }
+
+    @Test
+    @DisplayName("Admin gia hạn lượt tự tạo bản ghi ngày mới nếu học viên chưa hỏi câu nào")
+    void testGrantBonusQueriesCreatesRecordIfMissing() {
+        UUID userId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2026, 12, 6);
+        when(usageRepository.findByUserIdAndUsageDate(userId, date)).thenReturn(Optional.empty());
+        when(usageRepository.save(any(UserRagUsage.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var dto = tokenQuotaGuardService.grantBonusQueries(userId, date, 20, "Ôn thi gấp");
+
+        assertEquals(userId, dto.getUserId());
+        assertEquals(0, dto.getQueryCount());
+        assertEquals(20, dto.getBonusQueries());
+        assertEquals(30, dto.getEffectiveDailyLimit());
+        assertEquals(30, dto.getRemainingQueries());
+        assertEquals("Ôn thi gấp", dto.getBonusNote());
+    }
 }

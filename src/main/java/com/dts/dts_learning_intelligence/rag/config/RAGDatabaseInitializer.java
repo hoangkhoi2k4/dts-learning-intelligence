@@ -94,10 +94,16 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                 END $$;
             """);
 
-            // 4. Đảm bảo chỉ mục truy vấn lịch sử chat theo user_id và thời gian mới nhất
+            // 4. Đảm bảo cột gia hạn lượt (bonus_queries) và chỉ mục cho quản lý AI & lịch sử chat
             jdbcTemplate.execute("""
                 DO $$
                 BEGIN
+                    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'user_rag_usage') THEN
+                        ALTER TABLE user_rag_usage ADD COLUMN IF NOT EXISTS bonus_queries INT NOT NULL DEFAULT 0;
+                        ALTER TABLE user_rag_usage ADD COLUMN IF NOT EXISTS bonus_note VARCHAR(255);
+                        CREATE INDEX IF NOT EXISTS idx_user_rag_usage_only_date
+                        ON user_rag_usage (usage_date, query_count DESC);
+                    END IF;
                     IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'rag_chat_history') THEN
                         CREATE INDEX IF NOT EXISTS idx_rag_chat_history_user_time
                         ON rag_chat_history (user_id, created_at DESC);

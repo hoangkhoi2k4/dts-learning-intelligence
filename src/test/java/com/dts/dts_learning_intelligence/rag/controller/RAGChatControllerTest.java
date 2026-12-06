@@ -81,10 +81,11 @@ class RAGChatControllerTest {
     }
 
     @Test
-    @DisplayName("Endpoint /quota trả về đúng giới hạn cấu hình từ RAGProperties")
+    @DisplayName("Endpoint /quota trả về đúng giới hạn hiệu lực (gồm cả bonus) từ TokenQuotaGuardService")
     void testGetQuotaReadsFromProperties() {
         UUID userId = UUID.randomUUID();
         when(quotaGuardService.getRemainingQueries(userId)).thenReturn(25);
+        when(quotaGuardService.getEffectiveDailyMaxQueries(userId)).thenReturn(50);
 
         ResponseEntity<Map<String, Object>> responseEntity = controller.getQuota(userId);
 
