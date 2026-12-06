@@ -53,3 +53,7 @@ dts:
       rate-limit-per-minute: ${RAG_RATE_LIMIT_PER_MINUTE:5}
       daily-max-queries: ${RAG_DAILY_MAX_QUERIES:30}
       daily-max-tokens: ${RAG_DAILY_MAX_TOKENS:40000}
+    guardrail:
+      enabled: ${RAG_GUARDRAIL_ENABLED:true}
+      min-vector-similarity: ${RAG_GUARDRAIL_MIN_SIMILARITY:0.52}
+      save-blocked-history: ${RAG_GUARDRAIL_SAVE_BLOCKED_HISTORY:false}

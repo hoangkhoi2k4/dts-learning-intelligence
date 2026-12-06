@@ -1,5 +1,6 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.*;
 import com.dts.dts_learning_intelligence.rag.util.VietnameseQueryCleaner;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,8 @@ public class RAGOrchestrationService {
     private final GeminiLLMClient geminiLLMClient;
     private final CitationValidatorService citationValidatorService;
     private final RagChatHistoryService chatHistoryService;
+    private final TrafficDomainGuardService domainGuardService;
+    private final RAGProperties ragProperties;
 
     public RAGChatResponseDto processChat(UUID userId, RAGChatRequestDto request) {
         // 1. Chốt chặn Token: Tần suất (5 câu/phút) và Hạn ngạch ngày (30 câu/ngày)
@@ -40,6 +43,16 @@ public class RAGOrchestrationService {
             } catch (Exception e) {
                 log.warn("Invalid question ID format for contextRefId: {}", request.getContextRefId());
             }
+        }
+
+        // 2.5 Tầng 1 Guardrail: Chặn chủ động chào hỏi ngắn & câu hỏi ngoài phạm vi trước khi tạo embedding
+        TrafficDomainGuardService.GuardDecision preDecision = domainGuardService.inspectPreRetrieval(
+                request.getMessage(),
+                request.getContextType(),
+                questionDetail
+        );
+        if (preDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
+            return buildGuardedResponse(userId, request, preDecision);
         }
 
         // 3. Trích xuất ngữ cảnh học tập & từ khóa tìm kiếm
@@ -70,6 +83,24 @@ public class RAGOrchestrationService {
                 queryEmbedding.map(QueryEmbeddingResult::provider).orElse(EmbeddingProvider.BGE_M3),
                 3
         );
+
+        // 5.5 Tầng 2 Guardrail: Kiểm tra ngưỡng độ liên quan trước khi gọi Gemini LLM
+        if (!domainGuardService.isRetrievalRelevant(
+                request.getMessage(),
+                request.getContextType(),
+                questionDetail,
+                retrievedDocs
+        )) {
+            return buildGuardedResponse(
+                    userId,
+                    request,
+                    TrafficDomainGuardService.GuardDecision.outOfScope(
+                            TrafficDomainGuardService.OUT_OF_SCOPE_RESPONSE,
+                            "low_retrieval_relevance"
+                    )
+            );
+        }
+
         List<LegalSourceDto> sources = hybridSearchService.toSources(retrievedDocs);
 
         // 6. Sinh câu trả lời qua Gemini LLM (khóa trần token, có fallback)
@@ -179,6 +210,36 @@ public class RAGOrchestrationService {
             sb.append(userMessage.trim());
         }
         return sb.toString().trim();
+    }
+
+    private RAGChatResponseDto buildGuardedResponse(
+            UUID userId,
+            RAGChatRequestDto request,
+            TrafficDomainGuardService.GuardDecision decision
+    ) {
+        boolean isOutOfScope = decision.action() == TrafficDomainGuardService.GuardAction.OUT_OF_SCOPE;
+        UUID historyId = null;
+        if (ragProperties.getGuardrail().isSaveBlockedHistory()) {
+            historyId = chatHistoryService.saveHistory(
+                    userId,
+                    request,
+                    decision.responseMessage(),
+                    List.of(),
+                    "GENERAL",
+                    false
+            );
+        }
+        int remainingQueries = quotaGuardService.getRemainingQueries(userId);
+        return RAGChatResponseDto.builder()
+                .historyId(historyId)
+                .answer(decision.responseMessage())
+                .sources(List.of())
+                .contextUsed("GENERAL")
+                .remainingDailyQueries(remainingQueries)
+                .isFallback(false)
+                .outOfScope(isOutOfScope ? Boolean.TRUE : null)
+                .suggestedActions(List.of())
+                .build();
     }
 
     private List<String> buildSuggestedActions(String contextType) {

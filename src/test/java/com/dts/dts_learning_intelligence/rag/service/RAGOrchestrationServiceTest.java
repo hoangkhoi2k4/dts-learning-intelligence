@@ -1,5 +1,6 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
+import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,10 +38,14 @@ class RAGOrchestrationServiceTest {
     @Mock
     private RagChatHistoryService chatHistoryService;
 
+    private TrafficDomainGuardService domainGuardService;
+    private RAGProperties ragProperties;
     private RAGOrchestrationService orchestrationService;
 
     @BeforeEach
     void setUp() {
+        ragProperties = new RAGProperties();
+        domainGuardService = new TrafficDomainGuardService(ragProperties);
         orchestrationService = new RAGOrchestrationService(
                 quotaGuardService,
                 contextAdapterService,
@@ -49,7 +54,9 @@ class RAGOrchestrationServiceTest {
                 queryEmbeddingFailoverService,
                 geminiLLMClient,
                 citationValidatorService,
-                chatHistoryService
+                chatHistoryService,
+                domainGuardService,
+                ragProperties
         );
     }
 
@@ -182,5 +189,58 @@ class RAGOrchestrationServiceTest {
         verify(queryEmbeddingFailoverService).embedQuery("Uống bia lái xe máy có bị tước bằng không?");
         verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3));
         verify(chatHistoryService).saveHistory(eq(userId), eq(request), anyString(), anyList(), eq("GENERAL"), eq(false));
+    }
+
+    @Test
+    @DisplayName("Tầng 1 chặn ngay câu hỏi ngoài phạm vi mà không gọi Embedding, Search, LLM hay trừ lượt")
+    void layer1BlocksOutOfScopeWithoutCallingGeminiOrQuota() {
+        UUID userId = UUID.randomUUID();
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Viết code Python sắp xếp mảng giúp tôi")
+                .contextType("GENERAL")
+                .build();
+
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(30);
+
+        RAGChatResponseDto response = orchestrationService.processChat(userId, request);
+
+        assertEquals(Boolean.TRUE, response.getOutOfScope());
+        assertTrue(response.getSources().isEmpty());
+        assertEquals(30, response.getRemainingDailyQueries());
+        verifyNoInteractions(queryEmbeddingFailoverService, hybridSearchService, geminiLLMClient, chatHistoryService);
+        verify(quotaGuardService, never()).recordUsage(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Tầng 2 chặn câu hỏi lạ có similarity thấp trước khi gọi Gemini LLM")
+    void layer2BlocksLowSimilarityBeforeCallingLlm() {
+        UUID userId = UUID.randomUUID();
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Con mèo nhà tôi có mấy cái râu?")
+                .contextType("GENERAL")
+                .build();
+
+        ScoredDocumentDto lowSimDoc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("36/2024/QH15")
+                .article("1")
+                .vectorSimilarity(0.31)
+                .build();
+
+        when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
+        when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
+        when(queryEmbeddingFailoverService.embedQuery(anyString()))
+                .thenReturn(Optional.of(new QueryEmbeddingResult("[0.1,0.2]", EmbeddingProvider.GEMINI)));
+        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3)))
+                .thenReturn(List.of(lowSimDoc));
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(30);
+
+        RAGChatResponseDto response = orchestrationService.processChat(userId, request);
+
+        assertEquals(Boolean.TRUE, response.getOutOfScope());
+        assertTrue(response.getSources().isEmpty());
+        assertEquals(30, response.getRemainingDailyQueries());
+        verifyNoInteractions(geminiLLMClient, chatHistoryService);
+        verify(quotaGuardService, never()).recordUsage(any(), anyInt());
     }
 }

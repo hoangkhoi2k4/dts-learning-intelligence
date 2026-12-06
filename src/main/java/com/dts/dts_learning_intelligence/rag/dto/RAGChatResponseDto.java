@@ -20,6 +20,7 @@ public class RAGChatResponseDto {
     private String contextUsed;
     private int remainingDailyQueries;
     private boolean isFallback;
+    private Boolean outOfScope;
     private List<String> suggestedActions;
     private QuestionDetailDto questionDetail;
 }

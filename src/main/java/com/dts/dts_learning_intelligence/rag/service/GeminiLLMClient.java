@@ -96,6 +96,7 @@ public class GeminiLLMClient {
                 3. Chỉ sử dụng thông tin trong phần TÀI LIỆU THAM KHẢO. Tuyệt đối không tự bịa đặt điều luật, số hiệu văn bản hoặc mức tiền phạt.
                 4. Nếu tài liệu không đủ thông tin kết luận, phải trả lời rõ là chưa đủ căn cứ pháp lý trong kho tri thức hiện có.
                 5. Hãy tổng hợp và diễn đạt lại bằng ngôn ngữ giảng giải tự nhiên, súc tích; KHÔNG sao chép nguyên văn dài dòng từng chữ của văn bản luật.
+                6. Nếu câu hỏi của học viên hoàn toàn KHÔNG liên quan đến luật giao thông đường bộ, quy tắc lái xe hoặc ôn thi GPLX (ví dụ lập trình, nấu ăn, giải trí, toán học...), hãy từ chối lịch sự trong 1-2 câu và mời học viên đặt câu hỏi về giao thông; KHÔNG áp dụng mẫu 4 mục dài dòng và KHÔNG gán ghép điều luật không liên quan.
                 """;
 
         StringBuilder userContentBuilder = new StringBuilder();

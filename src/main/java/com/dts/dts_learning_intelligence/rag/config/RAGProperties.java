@@ -14,6 +14,7 @@ public class RAGProperties {
     private boolean enabled = true;
     private GeminiProperties gemini = new GeminiProperties();
     private TokenLimitsProperties tokenLimits = new TokenLimitsProperties();
+    private GuardrailProperties guardrail = new GuardrailProperties();
 
     @Getter
     @Setter
@@ -36,5 +37,13 @@ public class RAGProperties {
         private int rateLimitPerMinute = 5;
         private int dailyMaxQueries = 30;
         private int dailyMaxTokens = 40000;
+    }
+
+    @Getter
+    @Setter
+    public static class GuardrailProperties {
+        private boolean enabled = true;
+        private double minVectorSimilarity = 0.52;
+        private boolean saveBlockedHistory = false;
     }
 }

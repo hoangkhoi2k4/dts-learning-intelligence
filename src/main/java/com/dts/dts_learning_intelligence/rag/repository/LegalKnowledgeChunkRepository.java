@@ -12,7 +12,44 @@ import java.util.UUID;
 @Repository
 public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowledgeChunk, UUID> {
 
+    interface VectorSearchHit {
+        UUID getId();
+        String getDocumentTitle();
+        String getDocumentNumber();
+        String getChapter();
+        String getArticle();
+        String getClause();
+        String getPoint();
+        String getContent();
+        String getValidityStatus();
+        Double getSimilarity();
+    }
+
     List<LegalKnowledgeChunk> findByValidityStatus(String validityStatus);
+
+    @Query(value = """
+            SELECT id, document_title AS documentTitle, document_number AS documentNumber,
+                   chapter, article, clause, point, content, validity_status AS validityStatus,
+                   (1.0 - (embedding <=> cast(:queryVector as vector))) AS similarity
+            FROM legal_knowledge_chunk
+            WHERE validity_status = 'VALID'
+              AND embedding IS NOT NULL
+            ORDER BY embedding <=> cast(:queryVector as vector)
+            LIMIT :topK
+            """, nativeQuery = true)
+    List<VectorSearchHit> searchSimilarVectorsWithScore(@Param("queryVector") String queryVector, @Param("topK") int topK);
+
+    @Query(value = """
+            SELECT id, document_title AS documentTitle, document_number AS documentNumber,
+                   chapter, article, clause, point, content, validity_status AS validityStatus,
+                   (1.0 - (embedding_gemini <=> cast(:queryVector as vector))) AS similarity
+            FROM legal_knowledge_chunk
+            WHERE validity_status = 'VALID'
+              AND embedding_gemini IS NOT NULL
+            ORDER BY embedding_gemini <=> cast(:queryVector as vector)
+            LIMIT :topK
+            """, nativeQuery = true)
+    List<VectorSearchHit> searchSimilarGeminiVectorsWithScore(@Param("queryVector") String queryVector, @Param("topK") int topK);
 
     @Query(value = """
             SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, validity_status, created_at

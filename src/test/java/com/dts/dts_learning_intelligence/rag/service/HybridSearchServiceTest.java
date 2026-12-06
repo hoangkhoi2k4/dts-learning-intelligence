@@ -63,8 +63,10 @@ class HybridSearchServiceTest {
                 .build();
 
         // Vector Search trả về: doc1 (rank 1), doc2 (rank 2)
-        when(repository.searchSimilarVectors(anyString(), anyInt()))
-                .thenReturn(List.of(doc1, doc2));
+        LegalKnowledgeChunkRepository.VectorSearchHit hit1 = mockHit(doc1, 0.89);
+        LegalKnowledgeChunkRepository.VectorSearchHit hit2 = mockHit(doc2, 0.76);
+        when(repository.searchSimilarVectorsWithScore(anyString(), anyInt()))
+                .thenReturn(List.of(hit1, hit2));
 
         // Keyword Search trả về: doc1 (rank 1), doc3 (rank 2)
         when(repository.searchMultiTierKeywordMatches(anyString(), anyString(), anyInt()))
@@ -78,6 +80,7 @@ class HybridSearchServiceTest {
         // Doc1 xuất hiện ở cả 2 luồng nên RRF Score phải cao nhất và đứng đầu
         assertEquals(doc1Id, results.get(0).getId());
         assertEquals(1, results.get(0).getVectorRank());
+        assertEquals(0.89, results.get(0).getVectorSimilarity());
         assertEquals(1, results.get(0).getKeywordRank());
         assertTrue(results.get(0).getRrfScore() > results.get(1).getRrfScore());
     }
@@ -130,7 +133,8 @@ class HybridSearchServiceTest {
                 .content("Xử phạt nồng độ cồn")
                 .build();
 
-        when(repository.searchSimilarGeminiVectors("[0.1, 0.2]", 15)).thenReturn(List.of(doc));
+        LegalKnowledgeChunkRepository.VectorSearchHit hit = mockHit(doc, 0.91);
+        when(repository.searchSimilarGeminiVectorsWithScore("[0.1, 0.2]", 15)).thenReturn(List.of(hit));
         when(repository.searchMultiTierKeywordMatches(anyString(), anyString(), anyInt())).thenReturn(List.of());
 
         List<ScoredDocumentDto> results = hybridSearchService.search(
@@ -143,7 +147,23 @@ class HybridSearchServiceTest {
         assertEquals(1, results.size());
         assertEquals(docId, results.get(0).getId());
         assertEquals(1, results.get(0).getVectorRank());
-        verify(repository).searchSimilarGeminiVectors("[0.1, 0.2]", 15);
-        verify(repository, never()).searchSimilarVectors(anyString(), anyInt());
+        assertEquals(0.91, results.get(0).getVectorSimilarity());
+        verify(repository).searchSimilarGeminiVectorsWithScore("[0.1, 0.2]", 15);
+        verify(repository, never()).searchSimilarVectorsWithScore(anyString(), anyInt());
+    }
+
+    private LegalKnowledgeChunkRepository.VectorSearchHit mockHit(LegalKnowledgeChunk chunk, double similarity) {
+        LegalKnowledgeChunkRepository.VectorSearchHit hit = mock(LegalKnowledgeChunkRepository.VectorSearchHit.class);
+        when(hit.getId()).thenReturn(chunk.getId());
+        when(hit.getDocumentTitle()).thenReturn(chunk.getDocumentTitle());
+        when(hit.getDocumentNumber()).thenReturn(chunk.getDocumentNumber());
+        when(hit.getChapter()).thenReturn(chunk.getChapter());
+        when(hit.getArticle()).thenReturn(chunk.getArticle());
+        when(hit.getClause()).thenReturn(chunk.getClause());
+        when(hit.getPoint()).thenReturn(chunk.getPoint());
+        when(hit.getContent()).thenReturn(chunk.getContent());
+        when(hit.getValidityStatus()).thenReturn(chunk.getValidityStatus());
+        when(hit.getSimilarity()).thenReturn(similarity);
+        return hit;
     }
 }

@@ -39,16 +39,17 @@ public class HybridSearchService {
         if (queryVector != null && !queryVector.trim().isEmpty()) {
             try {
                 EmbeddingProvider resolvedProvider = provider != null ? provider : EmbeddingProvider.BGE_M3;
-                List<LegalKnowledgeChunk> vectorResults = resolvedProvider == EmbeddingProvider.GEMINI
-                        ? repository.searchSimilarGeminiVectors(queryVector, candidateLimit)
-                        : repository.searchSimilarVectors(queryVector, candidateLimit);
+                List<LegalKnowledgeChunkRepository.VectorSearchHit> vectorResults = resolvedProvider == EmbeddingProvider.GEMINI
+                        ? repository.searchSimilarGeminiVectorsWithScore(queryVector, candidateLimit)
+                        : repository.searchSimilarVectorsWithScore(queryVector, candidateLimit);
                 for (int rank = 0; rank < vectorResults.size(); rank++) {
-                    LegalKnowledgeChunk doc = vectorResults.get(rank);
+                    LegalKnowledgeChunkRepository.VectorSearchHit hit = vectorResults.get(rank);
                     int currentRank = rank + 1;
                     double vScore = WEIGHT_VECTOR / (RRF_K + currentRank);
 
-                    ScoredDocumentDto dto = scoredMap.computeIfAbsent(doc.getId(), id -> toDto(doc));
+                    ScoredDocumentDto dto = scoredMap.computeIfAbsent(hit.getId(), id -> toDto(hit));
                     dto.setVectorRank(currentRank);
+                    dto.setVectorSimilarity(hit.getSimilarity());
                     dto.setRrfScore(dto.getRrfScore() + vScore);
                 }
             } catch (Exception e) {
@@ -102,6 +103,22 @@ public class HybridSearchService {
                     .build());
         }
         return sources;
+    }
+
+    private ScoredDocumentDto toDto(LegalKnowledgeChunkRepository.VectorSearchHit hit) {
+        return ScoredDocumentDto.builder()
+                .id(hit.getId())
+                .documentTitle(hit.getDocumentTitle())
+                .documentNumber(hit.getDocumentNumber())
+                .chapter(hit.getChapter())
+                .article(hit.getArticle())
+                .clause(hit.getClause())
+                .point(hit.getPoint())
+                .content(hit.getContent())
+                .validityStatus(hit.getValidityStatus())
+                .vectorSimilarity(hit.getSimilarity())
+                .rrfScore(0.0)
+                .build();
     }
 
     private ScoredDocumentDto toDto(LegalKnowledgeChunk chunk) {
