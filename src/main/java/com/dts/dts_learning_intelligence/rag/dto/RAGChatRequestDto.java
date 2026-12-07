@@ -17,7 +17,10 @@ public class RAGChatRequestDto {
 
     private String contextType; // GENERAL, THEORY_QUESTION, SIMULATION_SCENARIO, THEORY_SKILL
     private String contextRefId; // ID câu hỏi hoặc mã kỹ năng
-    
+
+    @Size(max = 10, message = "Đáp án đã chọn không hợp lệ")
+    private String selectedAnswer;
+
     @Builder.Default
     private String licenseClass = "B";
 }

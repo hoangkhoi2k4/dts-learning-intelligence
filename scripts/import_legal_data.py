@@ -16,7 +16,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.legal_preprocessing.config import DEFAULT_OUTPUT_DIR, DOCUMENT_PRESETS
+from scripts.legal_preprocessing.config import DEFAULT_OUTPUT_DIR, DOCUMENT_PRESETS, REBUILD_DOC_KEYS
 from scripts.legal_preprocessing.embedder import validate_embedding_vector
 
 _COLUMN_LIMITS = {
@@ -92,6 +92,21 @@ def build_default_datasets(data_dir: Path | None = None) -> list[DatasetSource]:
             default_doc_number=DOCUMENT_PRESETS["nd_100_2019"].document_number,
         ),
     ]
+
+
+def build_rebuild_datasets(data_dir: Path | None = None) -> list[DatasetSource]:
+    resolved_dir = data_dir or Path(os.getenv("LEGAL_DATA_DIR", str(DEFAULT_OUTPUT_DIR)))
+    datasets: list[DatasetSource] = []
+    for key in REBUILD_DOC_KEYS:
+        spec = DOCUMENT_PRESETS[key]
+        datasets.append(
+            DatasetSource(
+                file_path=resolved_dir / f"{spec.output_prefix}_metadata.json",
+                default_doc_title=spec.title,
+                default_doc_number=spec.document_number,
+            )
+        )
+    return datasets
 
 
 def load_and_prepare_records(
@@ -179,6 +194,7 @@ def import_datasets(
     db_config: DatabaseConfig | None,
     *,
     force: bool = False,
+    replace_all: bool = False,
     dry_run: bool = False,
     batch_size: int = 500,
     expected_dim: int | None = 1024,
@@ -222,7 +238,10 @@ def import_datasets(
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM legal_knowledge_chunk;")
             existing_count = cur.fetchone()[0]
-            if existing_count > 0 and not force:
+            if replace_all:
+                cur.execute("DELETE FROM legal_knowledge_chunk;")
+                print(f"[REPLACE] Đã xóa {existing_count} bản ghi cũ trong legal_knowledge_chunk (cùng transaction).")
+            elif existing_count > 0 and not force:
                 print(
                     f"[SKIP] Bảng legal_knowledge_chunk đã có sẵn {existing_count} bản ghi. "
                     "Dùng --force nếu muốn nạp bổ sung."
@@ -279,6 +298,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Số chiều vector kỳ vọng (mặc định: 1024 cho BAAI/bge-m3; truyền 0 để bỏ kiểm tra số chiều).",
     )
     parser.add_argument(
+        "--dataset",
+        choices=["default", "rebuild"],
+        default="default",
+        help="Bộ dữ liệu cần nạp: 'default' (data4/data3) hoặc 'rebuild' (4 *_metadata.json hiện hành).",
+    )
+    parser.add_argument(
+        "--replace-all",
+        action="store_true",
+        help="Xóa toàn bộ legal_knowledge_chunk hiện có và nạp mới hoàn toàn trong cùng 1 transaction.",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Cho phép nạp ngay cả khi bảng legal_knowledge_chunk đã có dữ liệu.",
@@ -295,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    datasets = build_default_datasets(args.data_dir)
+    datasets = build_rebuild_datasets(args.data_dir) if args.dataset == "rebuild" else build_default_datasets(args.data_dir)
     expected_dim = None if args.expected_dim == 0 else args.expected_dim
     db_config = None if args.dry_run else DatabaseConfig.from_env(
         password_override=args.db_password,
@@ -307,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
             datasets,
             db_config,
             force=args.force,
+            replace_all=args.replace_all,
             dry_run=args.dry_run,
             batch_size=args.batch_size,
             expected_dim=expected_dim,

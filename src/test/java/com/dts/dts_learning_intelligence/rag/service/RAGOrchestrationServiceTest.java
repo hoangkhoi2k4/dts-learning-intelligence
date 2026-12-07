@@ -68,6 +68,7 @@ class RAGOrchestrationServiceTest {
                 .message("Tại sao câu hỏi này tôi lại chọn sai?")
                 .contextType("THEORY_QUESTION")
                 .contextRefId("15")
+                .selectedAnswer("B")
                 .licenseClass("B")
                 .build();
 
@@ -105,6 +106,10 @@ class RAGOrchestrationServiceTest {
         ArgumentCaptor<String> queryCaptor = ArgumentCaptor.forClass(String.class);
         verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3));
         String formulatedQuery = queryCaptor.getValue();
+
+        ArgumentCaptor<String> contextCaptor = ArgumentCaptor.forClass(String.class);
+        verify(geminiLLMClient).generateAnswer(anyString(), anyList(), contextCaptor.capture());
+        assertTrue(contextCaptor.getValue().contains("Phương án học viên đã chọn: B"));
 
         assertTrue(formulatedQuery.contains("gắn máy"));
         assertTrue(formulatedQuery.contains("tốc độ"));

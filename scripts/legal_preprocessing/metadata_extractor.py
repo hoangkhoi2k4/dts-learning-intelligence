@@ -35,7 +35,7 @@ _SUPPLEMENTARY_PENALTY_KEYWORDS: tuple[str, ...] = (
 
 
 def _resolve_domain(doc_category: str, chuong_num: str | None) -> str:
-    if doc_category == "law":
+    if doc_category in {"law", "circular", "decree_road"}:
         return "giao thông đường bộ"
     if chuong_num == "II":
         return "giao thông đường bộ"

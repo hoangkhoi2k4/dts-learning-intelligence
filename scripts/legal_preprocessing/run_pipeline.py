@@ -5,21 +5,28 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Sequence
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.legal_preprocessing.config import DEFAULT_OUTPUT_DIR, DEFAULT_RAW_DIR, DOCUMENT_PRESETS, DocumentSpec
+from scripts.legal_preprocessing.config import (
+    DEFAULT_OUTPUT_DIR,
+    DEFAULT_RAW_DIR,
+    DOCUMENT_PRESETS,
+    REBUILD_DOC_KEYS,
+    DocumentSpec,
+)
 from scripts.legal_preprocessing.embedder import embed_documents
 from scripts.legal_preprocessing.flattener import flatten_legal_tree
 from scripts.legal_preprocessing.metadata_extractor import extract_chunk_metadata
-from scripts.legal_preprocessing.parsers import parse_document_to_tree
+from scripts.legal_preprocessing.parsers import parse_documents_to_tree
 
 
 def process_document(
     spec: DocumentSpec,
     *,
-    input_path: Path,
+    input_path: Path | Sequence[Path],
     output_dir: Path,
     skip_embed: bool = False,
     model_name: str = "BAAI/bge-m3",
@@ -27,14 +34,16 @@ def process_document(
 ) -> Path:
     """Run Stages 1-4 (or 1-3 when skip_embed=True) for a single legal document."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    input_paths = [input_path] if isinstance(input_path, Path) else list(input_path)
 
     tree_path = output_dir / f"{spec.output_prefix}_tree.json"
     flat_path = output_dir / f"{spec.output_prefix}_flattened.json"
     meta_path = output_dir / f"{spec.output_prefix}_metadata.json"
     final_path = output_dir / spec.final_json_name
 
-    print(f"[1/4] Parsing {input_path.name} ({spec.source_type.upper()}) -> {tree_path.name}")
-    tree = parse_document_to_tree(input_path, source_type=spec.source_type, output_json_path=tree_path)
+    joined_names = " + ".join(path.name for path in input_paths)
+    print(f"[1/4] Parsing {joined_names} ({spec.source_type.upper()}) -> {tree_path.name}")
+    tree = parse_documents_to_tree(input_paths, source_type=spec.source_type, output_json_path=tree_path)
 
     print(f"[2/4] Flattening hierarchical tree -> {flat_path.name}")
     flattened = flatten_legal_tree(tree, output_json_path=flat_path)
@@ -69,9 +78,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--doc",
-        choices=[*DOCUMENT_PRESETS.keys(), "all"],
+        choices=[*DOCUMENT_PRESETS.keys(), "rebuild", "all"],
         default="all",
-        help="Chọn văn bản cần xử lý (mặc định: all).",
+        help="Chọn văn bản cần xử lý (mặc định: all; 'rebuild' chỉ chạy 4 văn bản hiện hành).",
     )
     parser.add_argument(
         "--input",
@@ -124,19 +133,31 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.input is not None and args.doc == "all":
-        parser.error("--input chỉ dùng khi --doc chỉ định 1 văn bản cụ thể (luat_36_2024 hoặc nd_100_2019).")
+    if args.input is not None and args.doc in {"all", "rebuild"}:
+        parser.error("--input chỉ dùng khi --doc chỉ định 1 văn bản cụ thể.")
 
     if args.import_db and args.skip_embed:
         parser.error("Không thể dùng đồng thời --import-db và --skip-embed vì DB cần vector embedding.")
 
-    selected_keys = list(DOCUMENT_PRESETS.keys()) if args.doc == "all" else [args.doc]
+    if args.doc == "all":
+        selected_keys = list(DOCUMENT_PRESETS.keys())
+    elif args.doc == "rebuild":
+        selected_keys = list(REBUILD_DOC_KEYS)
+    else:
+        selected_keys = [args.doc]
+
     for key in selected_keys:
         spec = DOCUMENT_PRESETS[key]
-        input_path = args.input if args.input is not None else (args.raw_dir / spec.default_filename)
+        if args.input is not None:
+            input_paths: Path | list[Path] = args.input
+        else:
+            input_paths = [
+                args.raw_dir / spec.default_filename,
+                *(args.raw_dir / extra for extra in spec.extra_filenames),
+            ]
         process_document(
             spec,
-            input_path=input_path,
+            input_path=input_paths,
             output_dir=args.output_dir,
             skip_embed=args.skip_embed,
             model_name=args.model,

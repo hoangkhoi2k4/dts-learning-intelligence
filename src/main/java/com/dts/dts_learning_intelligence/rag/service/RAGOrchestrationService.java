@@ -162,6 +162,9 @@ public class RAGOrchestrationService {
                     sb.append(String.format("  [%s] %s\n", opt.get("label"), opt.get("text")));
                 }
             }
+            if (request.getSelectedAnswer() != null && !request.getSelectedAnswer().isBlank()) {
+                sb.append(String.format("- Phương án học viên đã chọn: %s\n", request.getSelectedAnswer().trim().toUpperCase()));
+            }
             sb.append(String.format("- Đáp án đúng của đề thi: %s\n", questionDetail.getCorrectAnswer()));
             if (questionDetail.getExplanation() != null && !questionDetail.getExplanation().isBlank()) {
                 sb.append(String.format("- Giải thích của đề thi: %s\n", questionDetail.getExplanation()));

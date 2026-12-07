@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 _NOISE_LINE_RE = re.compile(
-    r"^CÔNG BÁO.*|^-?\s*\d+\s*-?$|^Trang\s+\d+|^\(Tiếp.*Công báo.*",
+    r"^CÔNG BÁO.*|^-?\s*\d+\s*-?$|^Trang\s+\d+|^\(Tiếp.*Công báo.*|^VĂN BẢN QUY PHẠM PHÁP LUẬT$",
     re.IGNORECASE,
+)
+_END_OF_BODY_RE = re.compile(
+    r"^(?:Nơi nhận:|TM\.\s*CHÍNH PHỦ|CHỦ TỊCH QUỐC HỘI|(?:KT\.\s*)?BỘ TRƯỞNG|Phụ lục(?:\s+[IVXLCDM0-9]+)?)$"
 )
 _CHUONG_RE = re.compile(r"^(Chương\s+[IVXLCDM]+)[\.\:\s]*(.*)", re.IGNORECASE)
 _MUC_RE = re.compile(r"^(Mục\s+\d+)[\.\:\s]*(.*)", re.IGNORECASE)
@@ -96,8 +99,10 @@ def parse_lines_to_tree(lines: Iterable[str], *, source_mode: str = "pdf") -> di
         line = _normalize_line(raw_line)
         if not line:
             continue
-        if source_mode == "pdf" and _NOISE_LINE_RE.match(line):
+        if _NOISE_LINE_RE.match(line):
             continue
+        if curr_dieu is not None and _END_OF_BODY_RE.match(line):
+            break
 
         match_chuong = _CHUONG_RE.match(line)
         if match_chuong:
@@ -168,8 +173,124 @@ def parse_lines_to_tree(lines: Iterable[str], *, source_mode: str = "pdf") -> di
     return tree
 
 
+def _clean_table_rows(raw_table: list[list[str | None]]) -> list[list[str]]:
+    cleaned: list[list[str]] = []
+    for row in raw_table:
+        cells = [_normalize_line(cell or "") for cell in row]
+        if any(cells):
+            cleaned.append(cells)
+    return cleaned
+
+
+def _format_speed_table(rows: list[list[str]]) -> str:
+    header = rows[0]
+    sub_header = rows[1] if len(rows) > 1 else []
+    col1 = sub_header[1] if len(sub_header) > 1 and sub_header[1] and not any(ch.isdigit() for ch in sub_header[1]) else (
+        header[1] if len(header) > 1 and header[1] and "tối đa (km/h)" not in header[1].lower()
+        else "Đường đôi; đường một chiều có từ hai làn xe cơ giới trở lên"
+    )
+    col2 = sub_header[2] if len(sub_header) > 2 and sub_header[2] and not any(ch.isdigit() for ch in sub_header[2]) else (
+        header[2] if len(header) > 2 and header[2]
+        else "Đường hai chiều; đường một chiều có một làn xe cơ giới"
+    )
+    formatted_rows: list[str] = []
+    for row in rows[1:]:
+        if len(row) < 3:
+            continue
+        vehicle, speed_dual, speed_single = row[0], row[1], row[2]
+        if not vehicle or not (any(ch.isdigit() for ch in speed_dual) or any(ch.isdigit() for ch in speed_single)):
+            continue
+        formatted_rows.append(
+            f"- {vehicle}: {col1} tối đa {speed_dual} km/h; {col2} tối đa {speed_single} km/h."
+        )
+    return "\n".join(formatted_rows)
+
+
+def _format_distance_table(rows: list[list[str]]) -> str:
+    formatted_rows: list[str] = []
+    for row in rows[1:]:
+        if len(row) < 2:
+            continue
+        speed_range, distance = row[0], row[1]
+        if not speed_range or not any(ch.isdigit() for ch in distance):
+            continue
+        formatted_rows.append(
+            f"- Vận tốc lưu hành {speed_range} km/h: khoảng cách an toàn tối thiểu {distance} m."
+        )
+    return "\n".join(formatted_rows)
+
+
+def _iter_tree_articles(tree: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
+    for chapter_data in tree.values():
+        content = chapter_data.get("content", {})
+        for key, value in content.items():
+            if key.startswith("Mục "):
+                for dieu_key, dieu_data in value.get("articles", {}).items():
+                    yield dieu_key, dieu_data
+            else:
+                yield key, value
+
+
+def _enrich_tt38_tables(pdf: Any, tree: dict[str, Any]) -> None:
+    """Replace wrapped table text in 38/2024/TT-BGTVT with structured pdfplumber tables."""
+    speed_tables: list[str] = []
+    distance_tables: list[str] = []
+
+    for page in pdf.pages:
+        for raw_table in page.extract_tables() or []:
+            rows = _clean_table_rows(raw_table)
+            if len(rows) < 2 or not rows[0]:
+                continue
+            first_header = rows[0][0].lower()
+            if "loại xe cơ giới" in first_header:
+                formatted = _format_speed_table(rows)
+                if formatted:
+                    speed_tables.append(formatted)
+            elif "tốc độ lưu hành" in first_header or "vận tốc lưu hành" in first_header:
+                formatted = _format_distance_table(rows)
+                if formatted:
+                    distance_tables.append(formatted)
+
+    if not speed_tables and not distance_tables:
+        return
+
+    articles = dict(_iter_tree_articles(tree))
+    dieu_6 = articles.get("Điều 6")
+    if dieu_6:
+        clauses_6 = dieu_6.get("clauses", {})
+        if len(speed_tables) >= 1 and "Khoản 1" in clauses_6:
+            clauses_6["Khoản 1"]["raw_text"] = (
+                "1. Tốc độ tối đa cho phép xe cơ giới tham gia giao thông trong khu vực đông dân cư "
+                "(trừ các xe được quy định tại Điều 7 và Điều 8 Thông tư 38/2024/TT-BGTVT):\n"
+                f"{speed_tables[0]}"
+            )
+        if len(speed_tables) >= 2 and "Khoản 2" in clauses_6:
+            clauses_6["Khoản 2"]["raw_text"] = (
+                "2. Tốc độ tối đa cho phép xe cơ giới tham gia giao thông ngoài khu vực đông dân cư "
+                "(trừ các xe được quy định tại Điều 7 và Điều 8 Thông tư 38/2024/TT-BGTVT):\n"
+                f"{speed_tables[1]}"
+            )
+
+    dieu_11 = articles.get("Điều 11")
+    if dieu_11 and distance_tables:
+        khoan_2 = dieu_11.get("clauses", {}).get("Khoản 2")
+        if khoan_2 and "a" in khoan_2.get("points", {}):
+            khoan_2["points"]["a"] = (
+                "Khi mặt đường khô ráo, khoảng cách an toàn ứng với mỗi tốc độ được quy định như sau:\n"
+                f"{distance_tables[0]}"
+            )
+
+
 def parse_pdf_to_tree(pdf_path: str | Path, output_json_path: str | Path | None = None) -> dict[str, Any]:
     """Extract text lines from a PDF legal document and build its hierarchical tree."""
+    return parse_pdfs_to_tree([pdf_path], output_json_path=output_json_path)
+
+
+def parse_pdfs_to_tree(
+    pdf_paths: Sequence[str | Path],
+    output_json_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Extract text lines from one or more PDF files and build a single hierarchical tree."""
     try:
         import pdfplumber
     except ImportError as exc:
@@ -177,18 +298,27 @@ def parse_pdf_to_tree(pdf_path: str | Path, output_json_path: str | Path | None 
             "Thiếu thư viện 'pdfplumber'. Cài đặt bằng: pip install -r scripts/legal_preprocessing/requirements.txt"
         ) from exc
 
-    source = Path(pdf_path)
-    if not source.is_file():
-        raise FileNotFoundError(f"Không tìm thấy file PDF: {source}")
-
     lines: list[str] = []
-    with pdfplumber.open(source) as pdf:
-        for page in pdf.pages:
-            text = page.extract_text()
-            if text:
-                lines.extend(text.split("\n"))
+    opened_pdfs: list[Any] = []
+    try:
+        for pdf_path in pdf_paths:
+            source = Path(pdf_path)
+            if not source.is_file():
+                raise FileNotFoundError(f"Không tìm thấy file PDF: {source}")
+            pdf = pdfplumber.open(source)
+            opened_pdfs.append(pdf)
+            for page in pdf.pages:
+                text = page.extract_text()
+                if text:
+                    lines.extend(text.split("\n"))
 
-    tree = parse_lines_to_tree(lines, source_mode="pdf")
+        tree = parse_lines_to_tree(lines, source_mode="pdf")
+        for pdf in opened_pdfs:
+            _enrich_tt38_tables(pdf, tree)
+    finally:
+        for pdf in opened_pdfs:
+            pdf.close()
+
     if output_json_path is not None:
         _write_json(output_json_path, tree)
     return tree
@@ -196,6 +326,14 @@ def parse_pdf_to_tree(pdf_path: str | Path, output_json_path: str | Path | None 
 
 def parse_docx_to_tree(docx_path: str | Path, output_json_path: str | Path | None = None) -> dict[str, Any]:
     """Extract paragraphs from a DOCX legal document and build its hierarchical tree."""
+    return parse_docxs_to_tree([docx_path], output_json_path=output_json_path)
+
+
+def parse_docxs_to_tree(
+    docx_paths: Sequence[str | Path],
+    output_json_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Extract paragraphs from one or more DOCX files and build a single hierarchical tree."""
     try:
         import docx
     except ImportError as exc:
@@ -203,12 +341,14 @@ def parse_docx_to_tree(docx_path: str | Path, output_json_path: str | Path | Non
             "Thiếu thư viện 'python-docx'. Cài đặt bằng: pip install -r scripts/legal_preprocessing/requirements.txt"
         ) from exc
 
-    source = Path(docx_path)
-    if not source.is_file():
-        raise FileNotFoundError(f"Không tìm thấy file DOCX: {source}")
+    lines: list[str] = []
+    for docx_path in docx_paths:
+        source = Path(docx_path)
+        if not source.is_file():
+            raise FileNotFoundError(f"Không tìm thấy file DOCX: {source}")
+        document = docx.Document(str(source))
+        lines.extend(para.text for para in document.paragraphs)
 
-    document = docx.Document(str(source))
-    lines = [para.text for para in document.paragraphs]
     tree = parse_lines_to_tree(lines, source_mode="docx")
     if output_json_path is not None:
         _write_json(output_json_path, tree)
@@ -221,12 +361,23 @@ def parse_document_to_tree(
     output_json_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Dispatch parsing based on explicit source_type or file extension."""
-    path = Path(input_path)
-    resolved_type = (source_type or path.suffix.lstrip(".")).lower()
+    return parse_documents_to_tree([input_path], source_type=source_type, output_json_path=output_json_path)
+
+
+def parse_documents_to_tree(
+    input_paths: Sequence[str | Path],
+    source_type: str | None = None,
+    output_json_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Dispatch parsing for one or more sequential files of the same legal document."""
+    if not input_paths:
+        raise ValueError("Cần ít nhất một file đầu vào để phân tích.")
+    first_path = Path(input_paths[0])
+    resolved_type = (source_type or first_path.suffix.lstrip(".")).lower()
     if resolved_type == "pdf":
-        return parse_pdf_to_tree(path, output_json_path=output_json_path)
+        return parse_pdfs_to_tree(input_paths, output_json_path=output_json_path)
     if resolved_type == "docx":
-        return parse_docx_to_tree(path, output_json_path=output_json_path)
+        return parse_docxs_to_tree(input_paths, output_json_path=output_json_path)
     raise ValueError(f"Định dạng nguồn không được hỗ trợ: {resolved_type}")
 
 
