@@ -232,4 +232,18 @@ class GeminiLLMClientTest {
         assertTrue(result.isFallback());
         assertTrue(result.getAnswerText().contains("100/2019/NĐ-CP"));
     }
+
+    @Test
+    @DisplayName("Tắt thinkingBudget cho model gemini-2.5 để tránh cắt cụt câu trả lời")
+    @SuppressWarnings("unchecked")
+    void setsZeroThinkingBudgetOnlyForGemini25Models() {
+        Map<String, Object> body25 = client.buildRequestBody("gemini-2.5-flash", "sys", "user", 4096);
+        Map<String, Object> config25 = (Map<String, Object>) body25.get("generationConfig");
+        assertEquals(4096, config25.get("maxOutputTokens"));
+        assertEquals(Map.of("thinkingBudget", 0), config25.get("thinkingConfig"));
+
+        Map<String, Object> body20 = client.buildRequestBody("gemini-2.0-flash", "sys", "user", 4096);
+        Map<String, Object> config20 = (Map<String, Object>) body20.get("generationConfig");
+        assertFalse(config20.containsKey("thinkingConfig"));
+    }
 }

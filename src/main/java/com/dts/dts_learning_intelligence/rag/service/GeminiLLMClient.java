@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -113,40 +114,47 @@ public class GeminiLLMClient {
 
         userContentBuilder.append("【CÂU HỎI CỦA HỌC VIÊN】:\n").append(userQuestion);
 
-        // 3. Chuẩn bị Request Body với cấu hình trần Token nghiêm ngặt
-        Map<String, Object> generationConfig = Map.of(
-                "maxOutputTokens", maxOutputTokens, // Khóa cứng trần token đầu ra (600 tokens)
-                "temperature", 0.2,                 // Nhiệt độ thấp để câu trả lời chuẩn xác
-                "topP", 0.8
-        );
+        String userContent = userContentBuilder.toString();
 
-        Map<String, Object> requestBody = Map.of(
+        // 4. Gọi API với cơ chế Fallback Model & Exception Fallback
+        String trimmedKey = apiKey.trim();
+        try {
+            return callModel(modelName, trimmedKey, buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens));
+        } catch (Exception primaryEx) {
+            log.warn("Primary Gemini model '{}' failed: {}", modelName, summarizeError(primaryEx));
+            String fallbackModel = ragProperties.getGemini().getFallbackModel();
+            if (fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.trim().equals(modelName)) {
+                String resolvedFallback = fallbackModel.trim();
+                try {
+                    log.info("Retrying RAG generation with fallback Gemini model '{}'.", resolvedFallback);
+                    return callModel(resolvedFallback, trimmedKey, buildRequestBody(resolvedFallback, systemInstruction, userContent, maxOutputTokens));
+                } catch (Exception fallbackEx) {
+                    log.error("Fallback Gemini model '{}' also failed: {}", resolvedFallback, summarizeError(fallbackEx));
+                }
+            }
+            return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
+        }
+    }
+
+    Map<String, Object> buildRequestBody(String modelName, String systemInstruction, String userContent, int maxOutputTokens) {
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("maxOutputTokens", maxOutputTokens);
+        generationConfig.put("temperature", 0.2);
+        generationConfig.put("topP", 0.8);
+        if (modelName != null && modelName.contains("2.5")) {
+            // Tắt thinking budget cho 2.5 để tránh trừ vào maxOutputTokens gây cụt chữ tiếng Việt
+            generationConfig.put("thinkingConfig", Map.of("thinkingBudget", 0));
+        }
+
+        return Map.of(
                 "contents", List.of(
-                        Map.of("role", "user", "parts", List.of(Map.of("text", userContentBuilder.toString())))
+                        Map.of("role", "user", "parts", List.of(Map.of("text", userContent)))
                 ),
                 "systemInstruction", Map.of(
                         "parts", List.of(Map.of("text", systemInstruction))
                 ),
                 "generationConfig", generationConfig
         );
-
-        // 4. Gọi API với cơ chế Fallback Model & Exception Fallback
-        String trimmedKey = apiKey.trim();
-        try {
-            return callModel(modelName, trimmedKey, requestBody);
-        } catch (Exception primaryEx) {
-            log.warn("Primary Gemini model '{}' failed: {}", modelName, summarizeError(primaryEx));
-            String fallbackModel = ragProperties.getGemini().getFallbackModel();
-            if (fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.trim().equals(modelName)) {
-                try {
-                    log.info("Retrying RAG generation with fallback Gemini model '{}'.", fallbackModel.trim());
-                    return callModel(fallbackModel.trim(), trimmedKey, requestBody);
-                } catch (Exception fallbackEx) {
-                    log.error("Fallback Gemini model '{}' also failed: {}", fallbackModel.trim(), summarizeError(fallbackEx));
-                }
-            }
-            return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
-        }
     }
 
     private GeminiGenerationResult callModel(String modelName, String apiKey, Map<String, Object> requestBody) {
