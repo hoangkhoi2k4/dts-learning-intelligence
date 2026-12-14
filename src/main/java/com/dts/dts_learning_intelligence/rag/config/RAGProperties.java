@@ -13,6 +13,7 @@ public class RAGProperties {
 
     private boolean enabled = true;
     private GeminiProperties gemini = new GeminiProperties();
+    private GroqProperties groq = new GroqProperties();
     private TokenLimitsProperties tokenLimits = new TokenLimitsProperties();
     private GuardrailProperties guardrail = new GuardrailProperties();
 
@@ -22,9 +23,10 @@ public class RAGProperties {
         private String apiKey = "";
         private String embeddingApiKey = "";
         private String rewriteApiKey = "";
-        private String model = "gemini-3.5-flash-lite";
-        private String rewriteModel = "gemini-3.5-flash-lite";
-        private String fallbackModel = "gemini-flash-latest";
+        private String model = "gemini-2.5-flash-lite";
+        private String rewriteModel = "gemini-2.5-flash-lite";
+        private String fallbackModel = "gemini-3.5-flash-lite";
+        private String secondaryFallbackModel = "gemini-flash-latest";
         private int llmTimeoutMs = 20000;
         private int rewriteTimeoutMs = 5000;
         private int thinkingBudget = 1024;
@@ -32,6 +34,16 @@ public class RAGProperties {
         private String embeddingModel = "gemini-embedding-001";
         private int embeddingDimensions = 1024;
         private int embeddingTimeoutMs = 2500;
+    }
+
+    @Getter
+    @Setter
+    public static class GroqProperties {
+        private String apiKey = "";
+        private String baseUrl = "https://api.groq.com/openai/v1";
+        private String model = "openai/gpt-oss-120b";
+        private String fallbackModel = "qwen/qwen3.8-27b";
+        private int timeoutMs = 15000;
     }
 
     @Getter

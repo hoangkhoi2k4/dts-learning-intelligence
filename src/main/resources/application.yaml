@@ -42,9 +42,10 @@ dts:
       api-key: ${GEMINI_API_KEY:}
       embedding-api-key: ${GEMINI_EMBEDDING_API_KEY:}
       rewrite-api-key: ${GEMINI_REWRITE_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
-      rewrite-model: ${GEMINI_REWRITE_MODEL:gemini-3.5-flash-lite}
-      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-flash-latest}
+      model: ${GEMINI_MODEL:gemini-2.5-flash-lite}
+      rewrite-model: ${GEMINI_REWRITE_MODEL:gemini-2.5-flash-lite}
+      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-3.5-flash-lite}
+      secondary-fallback-model: ${GEMINI_SECONDARY_FALLBACK_MODEL:gemini-flash-latest}
       llm-timeout-ms: ${GEMINI_LLM_TIMEOUT_MS:20000}
       rewrite-timeout-ms: ${GEMINI_REWRITE_TIMEOUT_MS:5000}
       thinking-budget: ${GEMINI_THINKING_BUDGET:1024}
@@ -52,6 +53,12 @@ dts:
       embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
       embedding-dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:1024}
       embedding-timeout-ms: ${GEMINI_EMBEDDING_TIMEOUT_MS:2500}
+    groq:
+      api-key: ${GROQ_API_KEY:}
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+      model: ${GROQ_MODEL:openai/gpt-oss-120b}
+      fallback-model: ${GROQ_FALLBACK_MODEL:qwen/qwen3.8-27b}
+      timeout-ms: ${GROQ_TIMEOUT_MS:15000}
     token-limits:
       max-query-characters: ${RAG_MAX_QUERY_CHARS:500}
       max-output-tokens: ${RAG_MAX_OUTPUT_TOKENS:4096}

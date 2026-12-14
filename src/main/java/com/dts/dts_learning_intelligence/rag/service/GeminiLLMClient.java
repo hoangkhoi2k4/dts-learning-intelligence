@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -21,8 +23,10 @@ import java.util.Map;
 public class GeminiLLMClient {
 
     private static final String GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+    private static final int GROQ_SAFE_MAX_TOKENS = 2048;
 
     private final RestClient restClient;
+    private final RestClient groqRestClient;
     private final RAGProperties ragProperties;
     private final ObjectMapper objectMapper;
 
@@ -34,14 +38,28 @@ public class GeminiLLMClient {
                 EmbeddingClientSupport.buildTimedRestClient(
                         GEMINI_BASE_URL,
                         ragProperties.getGemini().getLlmTimeoutMs()
+                ),
+                EmbeddingClientSupport.buildTimedRestClient(
+                        resolveGroqBaseUrl(ragProperties),
+                        ragProperties.getGroq().getTimeoutMs()
                 )
         );
     }
 
     GeminiLLMClient(RAGProperties ragProperties, ObjectMapper objectMapper, RestClient restClient) {
+        this(ragProperties, objectMapper, restClient, restClient);
+    }
+
+    GeminiLLMClient(RAGProperties ragProperties, ObjectMapper objectMapper, RestClient restClient, RestClient groqRestClient) {
         this.ragProperties = ragProperties;
         this.objectMapper = objectMapper;
         this.restClient = restClient;
+        this.groqRestClient = groqRestClient;
+    }
+
+    private static String resolveGroqBaseUrl(RAGProperties ragProperties) {
+        String baseUrl = ragProperties.getGroq().getBaseUrl();
+        return (baseUrl != null && !baseUrl.isBlank()) ? baseUrl.trim() : "https://api.groq.com/openai/v1";
     }
 
     /**
@@ -49,12 +67,12 @@ public class GeminiLLMClient {
      */
     public GeminiGenerationResult generateAnswer(String userQuestion, List<ScoredDocumentDto> contextDocuments, String learningContextSnippet) {
         String apiKey = ragProperties.getGemini().getApiKey();
-        String modelName = ragProperties.getGemini().getModel();
+        String groqApiKey = ragProperties.getGroq().getApiKey();
         int maxOutputTokens = ragProperties.getTokenLimits().getMaxOutputTokens();
 
-        // 1. Kiểm tra an toàn: Nếu chưa có API key hoặc danh sách tài liệu trống
-        if (apiKey == null || apiKey.trim().isEmpty()) {
-            log.warn("GEMINI_API_KEY is not configured. Activating deterministic rule fallback.");
+        // 1. Kiểm tra an toàn: Nếu cả Gemini lẫn Groq đều chưa cấu hình API key hoặc danh sách tài liệu trống
+        if ((apiKey == null || apiKey.trim().isEmpty()) && (groqApiKey == null || groqApiKey.trim().isEmpty())) {
+            log.warn("Neither GEMINI_API_KEY nor GROQ_API_KEY is configured. Activating deterministic rule fallback.");
             return buildFallbackResult(contextDocuments, "Trợ lý đang chạy ở chế độ ngoại tuyến (chưa cấu hình API Key).");
         }
 
@@ -116,41 +134,105 @@ public class GeminiLLMClient {
 
         String userContent = userContentBuilder.toString();
 
-        // 4. Gọi API với cơ chế Fallback Model & Exception Fallback
-        String trimmedKey = apiKey.trim();
+        // 4. Gọi API theo chuỗi: Gemini (2.5 -> 3.5 -> latest) -> Groq failover
+        List<String> geminiModels = collectUniqueModels(
+                ragProperties.getGemini().getModel(),
+                ragProperties.getGemini().getFallbackModel(),
+                ragProperties.getGemini().getSecondaryFallbackModel()
+        );
         int thinkingBudget = Math.max(0, ragProperties.getGemini().getThinkingBudget());
-        try {
-            return callModel(modelName, trimmedKey, buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens, thinkingBudget));
-        } catch (Exception primaryEx) {
-            log.warn("Primary Gemini model '{}' failed: {}", modelName, summarizeError(primaryEx));
-            String fallbackModel = ragProperties.getGemini().getFallbackModel();
-            if (fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.trim().equals(modelName)) {
-                String resolvedFallback = fallbackModel.trim();
-                try {
-                    log.info("Retrying RAG generation with fallback Gemini model '{}'.", resolvedFallback);
-                    return callModel(resolvedFallback, trimmedKey, buildRequestBody(resolvedFallback, systemInstruction, userContent, maxOutputTokens, thinkingBudget));
-                } catch (Exception fallbackEx) {
-                    log.error("Fallback Gemini model '{}' also failed: {}", resolvedFallback, summarizeError(fallbackEx));
-                }
-            }
-            return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
+        GeminiGenerationResult result = generateWithFailover(
+                geminiModels,
+                apiKey,
+                thinkingBudget,
+                systemInstruction,
+                userContent,
+                maxOutputTokens,
+                false
+        );
+        if (result != null) {
+            return result;
         }
+        return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
     }
 
     /**
-     * Viết lại câu hỏi đa lượt bằng key riêng (GEMINI_REWRITE_API_KEY) và tắt thinkingBudget (= 0).
+     * Viết lại câu hỏi đa lượt bằng key riêng (GEMINI_REWRITE_API_KEY), tự failover sang Groq nếu Gemini lỗi.
      */
     public GeminiGenerationResult rewriteQuery(String systemInstruction, String userContent) {
         String resolvedKey = resolveRewriteApiKey();
-        if (resolvedKey == null || resolvedKey.isBlank()) {
-            throw new IllegalStateException("Chưa cấu hình GEMINI_REWRITE_API_KEY hoặc GEMINI_API_KEY.");
+        List<String> rewriteModels = collectUniqueModels(
+                ragProperties.getGemini().getRewriteModel(),
+                "gemini-3.5-flash-lite"
+        );
+        GeminiGenerationResult result = generateWithFailover(
+                rewriteModels,
+                resolvedKey,
+                0,
+                systemInstruction,
+                userContent,
+                256,
+                true
+        );
+        if (result == null) {
+            throw new IllegalStateException("Cả Gemini Rewrite lẫn Groq đều không khả dụng.");
         }
-        String rewriteModel = ragProperties.getGemini().getRewriteModel();
-        if (rewriteModel == null || rewriteModel.isBlank()) {
-            rewriteModel = "gemini-3.5-flash-lite";
+        return result;
+    }
+
+    private GeminiGenerationResult generateWithFailover(
+            List<String> geminiModels,
+            String geminiApiKey,
+            int thinkingBudget,
+            String systemInstruction,
+            String userContent,
+            int maxOutputTokens,
+            boolean fastModelFirstOnGroq
+    ) {
+        if (geminiApiKey != null && !geminiApiKey.isBlank()) {
+            String trimmedKey = geminiApiKey.trim();
+            for (String candidateModel : geminiModels) {
+                try {
+                    return callModel(
+                            candidateModel,
+                            trimmedKey,
+                            buildRequestBody(candidateModel, systemInstruction, userContent, maxOutputTokens, thinkingBudget)
+                    );
+                } catch (Exception ex) {
+                    log.warn("Gemini model '{}' failed: {}", candidateModel, summarizeError(ex));
+                }
+            }
         }
-        Map<String, Object> body = buildRequestBody(rewriteModel.trim(), systemInstruction, userContent, 256, 0);
-        return callModel(rewriteModel.trim(), resolvedKey.trim(), body);
+
+        String groqKey = ragProperties.getGroq().getApiKey();
+        if (groqKey != null && !groqKey.isBlank()) {
+            List<String> groqModels = fastModelFirstOnGroq
+                    ? collectUniqueModels(ragProperties.getGroq().getFallbackModel(), ragProperties.getGroq().getModel())
+                    : collectUniqueModels(ragProperties.getGroq().getModel(), ragProperties.getGroq().getFallbackModel());
+            String trimmedGroqKey = groqKey.trim();
+            int groqMaxTokens = Math.min(maxOutputTokens, GROQ_SAFE_MAX_TOKENS);
+            for (String groqModel : groqModels) {
+                try {
+                    log.info("Failing over RAG generation to Groq model '{}'.", groqModel);
+                    return callGroqModel(groqModel, trimmedGroqKey, systemInstruction, userContent, groqMaxTokens);
+                } catch (Exception ex) {
+                    log.error("Groq model '{}' failed: {}", groqModel, summarizeError(ex));
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<String> collectUniqueModels(String... candidates) {
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        if (candidates != null) {
+            for (String candidate : candidates) {
+                if (candidate != null && !candidate.isBlank()) {
+                    set.add(candidate.trim());
+                }
+            }
+        }
+        return new ArrayList<>(set);
     }
 
     String resolveRewriteApiKey() {
@@ -209,6 +291,76 @@ public class GeminiLLMClient {
                 .body(String.class);
 
         return parseGeminiResponse(responseString);
+    }
+
+    private GeminiGenerationResult callGroqModel(
+            String modelName,
+            String apiKey,
+            String systemInstruction,
+            String userContent,
+            int maxTokens
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", modelName);
+        body.put("messages", List.of(
+                Map.of("role", "system", "content", systemInstruction),
+                Map.of("role", "user", "content", userContent)
+        ));
+        body.put("temperature", 0.2);
+        body.put("top_p", 0.8);
+        body.put("max_tokens", maxTokens);
+
+        String responseString = groqRestClient.post()
+                .uri("/chat/completions")
+                .header("Authorization", "Bearer " + apiKey)
+                .body(body)
+                .retrieve()
+                .body(String.class);
+
+        return parseOpenAICompatibleResponse(responseString);
+    }
+
+    GeminiGenerationResult parseOpenAICompatibleResponse(String responseJson) {
+        try {
+            JsonNode root = objectMapper.readTree(responseJson);
+            JsonNode choices = root.path("choices");
+            if (!choices.isArray() || choices.isEmpty()) {
+                throw new IllegalStateException("Groq không trả về choice hợp lệ.");
+            }
+            JsonNode firstChoice = choices.get(0);
+            String finishReason = firstChoice.path("finish_reason").asText("UNKNOWN");
+            String rawContent = firstChoice.path("message").path("content").asText("");
+            String text = stripThinkTags(rawContent);
+            if (text.isBlank()) {
+                throw new IllegalStateException("Groq trả về nội dung rỗng (finish_reason=" + finishReason + ").");
+            }
+
+            JsonNode usage = root.path("usage");
+            int promptTokens = usage.path("prompt_tokens").asInt(0);
+            int completionTokens = usage.path("completion_tokens").asInt(0);
+            int totalTokens = usage.path("total_tokens").asInt(promptTokens + completionTokens);
+
+            log.info("Groq response finishReason={}, promptTokens={}, completionTokens={}, totalTokens={}, chars={}",
+                    finishReason, promptTokens, completionTokens, totalTokens, text.length());
+
+            return GeminiGenerationResult.builder()
+                    .answerText(text)
+                    .promptTokens(promptTokens)
+                    .completionTokens(completionTokens)
+                    .totalTokens(totalTokens)
+                    .isFallback(false)
+                    .build();
+        } catch (Exception e) {
+            log.error("Failed to parse Groq response JSON: {}", e.getMessage());
+            throw new RuntimeException("Lỗi cấu trúc phản hồi từ Groq LLM", e);
+        }
+    }
+
+    static String stripThinkTags(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("(?s)<think>.*?</think>", "").trim();
     }
 
     private String summarizeError(Exception ex) {

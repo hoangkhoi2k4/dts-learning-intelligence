@@ -269,4 +269,85 @@ class GeminiLLMClientTest {
         properties.getGemini().setRewriteApiKey("rewrite-key-abcdef");
         assertEquals("rewrite-key-abcdef", client.resolveRewriteApiKey());
     }
+
+    @Test
+    @DisplayName("Tự động chuyển sang Groq khi toàn bộ các model Gemini đều trả lỗi 503/404")
+    void failsOverToGroqWhenAllGeminiModelsFail() {
+        properties.getGemini().setApiKey("gemini-test-key");
+        properties.getGemini().setModel("gemini-2.5-flash-lite");
+        properties.getGemini().setFallbackModel("gemini-3.5-flash-lite");
+        properties.getGemini().setSecondaryFallbackModel("gemini-flash-latest");
+        properties.getGroq().setApiKey("gsk-test-key");
+        properties.getGroq().setModel("openai/gpt-oss-120b");
+        properties.getGroq().setFallbackModel("qwen/qwen3.8-27b");
+
+        AtomicInteger geminiCalls = new AtomicInteger(0);
+        RestClient failingGemini = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    geminiCalls.incrementAndGet();
+                    MockClientHttpRequest req = new MockClientHttpRequest(method, uri);
+                    ClientHttpResponse resp = new MockClientHttpResponse(
+                            "{\"error\":{\"code\":503,\"message\":\"high demand\"}}".getBytes(StandardCharsets.UTF_8),
+                            HttpStatus.SERVICE_UNAVAILABLE
+                    );
+                    resp.getHeaders().add(HttpHeaders.CONTENT_TYPE, "application/json");
+                    return new ClientHttpRequest() {
+                        @Override public ClientHttpResponse execute() { return resp; }
+                        @Override public java.io.OutputStream getBody() throws java.io.IOException { return req.getBody(); }
+                        @Override public HttpHeaders getHeaders() { return req.getHeaders(); }
+                        @Override public org.springframework.http.HttpMethod getMethod() { return req.getMethod(); }
+                        @Override public java.net.URI getURI() { return req.getURI(); }
+                        @Override public Map<String, Object> getAttributes() { return req.getAttributes(); }
+                    };
+                })
+                .build();
+
+        String groqSuccessJson = """
+                {
+                  "choices": [
+                    {
+                      "finish_reason": "stop",
+                      "message": {
+                        "role": "assistant",
+                        "content": "<think>Suy nghĩ nội bộ</think>1. TRẢ LỜI TRỰC DIỆN: Xe máy phạt 4-6 triệu đồng."
+                      }
+                    }
+                  ],
+                  "usage": {"prompt_tokens": 110, "completion_tokens": 25, "total_tokens": 135}
+                }
+                """;
+        AtomicInteger groqCalls = new AtomicInteger(0);
+        RestClient okGroq = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    groqCalls.incrementAndGet();
+                    MockClientHttpRequest req = new MockClientHttpRequest(method, uri);
+                    ClientHttpResponse resp = new MockClientHttpResponse(groqSuccessJson.getBytes(StandardCharsets.UTF_8), HttpStatus.OK);
+                    resp.getHeaders().add(HttpHeaders.CONTENT_TYPE, "application/json");
+                    return new ClientHttpRequest() {
+                        @Override public ClientHttpResponse execute() { return resp; }
+                        @Override public java.io.OutputStream getBody() throws java.io.IOException { return req.getBody(); }
+                        @Override public HttpHeaders getHeaders() { return req.getHeaders(); }
+                        @Override public org.springframework.http.HttpMethod getMethod() { return req.getMethod(); }
+                        @Override public java.net.URI getURI() { return req.getURI(); }
+                        @Override public Map<String, Object> getAttributes() { return req.getAttributes(); }
+                    };
+                })
+                .build();
+
+        GeminiLLMClient llmClient = new GeminiLLMClient(properties, new ObjectMapper(), failingGemini, okGroq);
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("168/2024/NĐ-CP")
+                .article("7")
+                .content("Đi ngược chiều xe mô tô...")
+                .build();
+
+        GeminiGenerationResult result = llmClient.generateAnswer("Đi ngược chiều phạt bao nhiêu?", List.of(doc), "");
+
+        assertEquals(3, geminiCalls.get());
+        assertEquals(1, groqCalls.get());
+        assertFalse(result.isFallback());
+        assertEquals("1. TRẢ LỜI TRỰC DIỆN: Xe máy phạt 4-6 triệu đồng.", result.getAnswerText());
+        assertEquals(135, result.getTotalTokens());
+    }
 }

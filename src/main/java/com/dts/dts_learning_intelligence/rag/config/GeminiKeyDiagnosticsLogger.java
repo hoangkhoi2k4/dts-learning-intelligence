@@ -16,15 +16,19 @@ public class GeminiKeyDiagnosticsLogger {
     @EventListener(ApplicationReadyEvent.class)
     public void logConfiguredKeys() {
         RAGProperties.GeminiProperties gemini = ragProperties.getGemini();
+        RAGProperties.GroqProperties groq = ragProperties.getGroq();
 
         String answerKey = trimToEmpty(gemini.getApiKey());
         String embeddingKey = trimToEmpty(gemini.getEmbeddingApiKey());
         String resolvedEmbeddingKey = embeddingKey.isEmpty() ? answerKey : embeddingKey;
         String rewriteKey = trimToEmpty(gemini.getRewriteApiKey());
         String resolvedRewriteKey = rewriteKey.isEmpty() ? answerKey : rewriteKey;
+        String groqKey = trimToEmpty(groq.getApiKey());
 
-        log.info("Gemini RAG config -> Answer model='{}' (thinkingBudget={}, key={}), Embedding model='{}' (key={}, fallbackToAnswerKey={}), Rewrite model='{}' (thinkingBudget=0, key={}, fallbackToAnswerKey={}), topK={}, maxOutputTokens={}, dailyMaxTokens={}",
+        log.info("Gemini RAG config -> Answer model='{}' (fallbacks=['{}', '{}'], thinkingBudget={}, key={}), Embedding model='{}' (key={}, fallbackToAnswerKey={}), Rewrite model='{}' (thinkingBudget=0, key={}, fallbackToAnswerKey={}), Groq failover model='{}' (fallback='{}', key={}), topK={}, maxOutputTokens={}, dailyMaxTokens={}",
                 gemini.getModel(),
+                gemini.getFallbackModel(),
+                gemini.getSecondaryFallbackModel(),
                 Math.max(0, gemini.getThinkingBudget()),
                 maskKey(answerKey),
                 gemini.getEmbeddingModel(),
@@ -33,6 +37,9 @@ public class GeminiKeyDiagnosticsLogger {
                 gemini.getRewriteModel(),
                 maskKey(resolvedRewriteKey),
                 rewriteKey.isEmpty(),
+                groq.getModel(),
+                groq.getFallbackModel(),
+                maskKey(groqKey),
                 Math.max(1, gemini.getRetrievalTopK()),
                 ragProperties.getTokenLimits().getMaxOutputTokens(),
                 ragProperties.getTokenLimits().getDailyMaxTokens()
