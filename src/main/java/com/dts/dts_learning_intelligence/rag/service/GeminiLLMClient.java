@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -189,6 +190,32 @@ public class GeminiLLMClient {
             int maxOutputTokens,
             boolean fastModelFirstOnGroq
     ) {
+        String providerPref = ragProperties.getLlm() != null ? ragProperties.getLlm().getPrimaryProvider() : "gemini";
+        boolean groqPrimary = "groq".equalsIgnoreCase(providerPref);
+
+        if (groqPrimary) {
+            GeminiGenerationResult groqFirst = tryGroqChain(systemInstruction, userContent, maxOutputTokens, fastModelFirstOnGroq);
+            if (groqFirst != null) {
+                return groqFirst;
+            }
+            return tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens);
+        }
+
+        GeminiGenerationResult geminiFirst = tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens);
+        if (geminiFirst != null) {
+            return geminiFirst;
+        }
+        return tryGroqChain(systemInstruction, userContent, maxOutputTokens, fastModelFirstOnGroq);
+    }
+
+    private GeminiGenerationResult tryGeminiChain(
+            List<String> geminiModels,
+            String geminiApiKey,
+            int thinkingBudget,
+            String systemInstruction,
+            String userContent,
+            int maxOutputTokens
+    ) {
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             String trimmedKey = geminiApiKey.trim();
             for (String candidateModel : geminiModels) {
@@ -203,7 +230,15 @@ public class GeminiLLMClient {
                 }
             }
         }
+        return null;
+    }
 
+    private GeminiGenerationResult tryGroqChain(
+            String systemInstruction,
+            String userContent,
+            int maxOutputTokens,
+            boolean fastModelFirstOnGroq
+    ) {
         String groqKey = ragProperties.getGroq().getApiKey();
         if (groqKey != null && !groqKey.isBlank()) {
             List<String> groqModels = fastModelFirstOnGroq
@@ -213,7 +248,7 @@ public class GeminiLLMClient {
             int groqMaxTokens = Math.min(maxOutputTokens, GROQ_SAFE_MAX_TOKENS);
             for (String groqModel : groqModels) {
                 try {
-                    log.info("Failing over RAG generation to Groq model '{}'.", groqModel);
+                    log.info("Calling Groq model '{}' for RAG generation.", groqModel);
                     return callGroqModel(groqModel, trimmedGroqKey, systemInstruction, userContent, groqMaxTokens);
                 } catch (Exception ex) {
                     log.error("Groq model '{}' failed: {}", groqModel, summarizeError(ex));
@@ -283,14 +318,18 @@ public class GeminiLLMClient {
     }
 
     private GeminiGenerationResult callModel(String modelName, String apiKey, Map<String, Object> requestBody) {
-        String responseString = restClient.post()
+        byte[] responseBytes = restClient.post()
                 .uri("/models/{model}:generateContent", modelName)
                 .header("x-goog-api-key", apiKey)
                 .body(requestBody)
                 .retrieve()
-                .body(String.class);
+                .body(byte[].class);
 
-        return parseGeminiResponse(responseString);
+        String responseString = responseBytes != null ? new String(responseBytes, StandardCharsets.UTF_8) : "";
+        GeminiGenerationResult parsed = parseGeminiResponse(responseString);
+        parsed.setProvider("GEMINI");
+        parsed.setModelUsed(modelName);
+        return parsed;
     }
 
     private GeminiGenerationResult callGroqModel(
@@ -310,14 +349,18 @@ public class GeminiLLMClient {
         body.put("top_p", 0.8);
         body.put("max_tokens", maxTokens);
 
-        String responseString = groqRestClient.post()
+        byte[] responseBytes = groqRestClient.post()
                 .uri("/chat/completions")
                 .header("Authorization", "Bearer " + apiKey)
                 .body(body)
                 .retrieve()
-                .body(String.class);
+                .body(byte[].class);
 
-        return parseOpenAICompatibleResponse(responseString);
+        String responseString = responseBytes != null ? new String(responseBytes, StandardCharsets.UTF_8) : "";
+        GeminiGenerationResult parsed = parseOpenAICompatibleResponse(responseString);
+        parsed.setProvider("GROQ");
+        parsed.setModelUsed(modelName);
+        return parsed;
     }
 
     GeminiGenerationResult parseOpenAICompatibleResponse(String responseJson) {
@@ -330,7 +373,7 @@ public class GeminiLLMClient {
             JsonNode firstChoice = choices.get(0);
             String finishReason = firstChoice.path("finish_reason").asText("UNKNOWN");
             String rawContent = firstChoice.path("message").path("content").asText("");
-            String text = stripThinkTags(rawContent);
+            String text = normalizeOutputText(stripThinkTags(rawContent));
             if (text.isBlank()) {
                 throw new IllegalStateException("Groq trả về nội dung rỗng (finish_reason=" + finishReason + ").");
             }
@@ -349,6 +392,7 @@ public class GeminiLLMClient {
                     .completionTokens(completionTokens)
                     .totalTokens(totalTokens)
                     .isFallback(false)
+                    .provider("GROQ")
                     .build();
         } catch (Exception e) {
             log.error("Failed to parse Groq response JSON: {}", e.getMessage());
@@ -361,6 +405,13 @@ public class GeminiLLMClient {
             return "";
         }
         return text.replaceAll("(?s)<think>.*?</think>", "").trim();
+    }
+
+    static String normalizeOutputText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("(?m)^\\s*-\\s+-\\s+", "- ").trim();
     }
 
     private String summarizeError(Exception ex) {
@@ -418,11 +469,12 @@ public class GeminiLLMClient {
             }
 
             return GeminiGenerationResult.builder()
-                    .answerText(text)
+                    .answerText(normalizeOutputText(text))
                     .promptTokens(promptTokens)
                     .completionTokens(completionTokens)
                     .totalTokens(totalTokens)
                     .isFallback(false)
+                    .provider("GEMINI")
                     .build();
         } catch (Exception e) {
             log.error("Failed to parse Gemini response JSON: {}", e.getMessage());
@@ -444,6 +496,7 @@ public class GeminiLLMClient {
                 .completionTokens(0)
                 .totalTokens(0)
                 .isFallback(true)
+                .provider("FALLBACK")
                 .build();
     }
 }

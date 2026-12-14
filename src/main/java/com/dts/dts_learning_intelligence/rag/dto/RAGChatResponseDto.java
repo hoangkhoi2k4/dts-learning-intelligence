@@ -23,4 +23,6 @@ public class RAGChatResponseDto {
     private Boolean outOfScope;
     private List<String> suggestedActions;
     private QuestionDetailDto questionDetail;
+    private String provider;
+    private String modelUsed;
 }

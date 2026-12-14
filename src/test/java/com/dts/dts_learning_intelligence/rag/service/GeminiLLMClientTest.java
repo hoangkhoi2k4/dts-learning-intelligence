@@ -347,7 +347,60 @@ class GeminiLLMClientTest {
         assertEquals(3, geminiCalls.get());
         assertEquals(1, groqCalls.get());
         assertFalse(result.isFallback());
+        assertEquals("GROQ", result.getProvider());
+        assertEquals("openai/gpt-oss-120b", result.getModelUsed());
         assertEquals("1. TRẢ LỜI TRỰC DIỆN: Xe máy phạt 4-6 triệu đồng.", result.getAnswerText());
         assertEquals(135, result.getTotalTokens());
+    }
+
+    @Test
+    @DisplayName("Đọc được phản hồi Gemini khi server trả Content-Type application/octet-stream và gắn provider GEMINI")
+    void parsesGeminiResponseWhenContentTypeIsOctetStream() {
+        properties.getGemini().setApiKey("gemini-test-key");
+        properties.getGemini().setModel("gemini-3.5-flash-lite");
+
+        String successJson = """
+                {
+                  "candidates": [
+                    {
+                      "finishReason": "STOP",
+                      "content": {"parts": [{"text": "1. TRẢ LỜI TRỰC DIỆN:\\n- - Phạt tiền 18-20 triệu đồng."}]}
+                    }
+                  ],
+                  "usageMetadata": {"promptTokenCount": 80, "candidatesTokenCount": 30, "thoughtsTokenCount": 15, "totalTokenCount": 125}
+                }
+                """;
+
+        RestClient octetClient = RestClient.builder()
+                .requestFactory((uri, method) -> {
+                    MockClientHttpRequest req = new MockClientHttpRequest(method, uri);
+                    ClientHttpResponse resp = new MockClientHttpResponse(successJson.getBytes(StandardCharsets.UTF_8), HttpStatus.OK);
+                    resp.getHeaders().add(HttpHeaders.CONTENT_TYPE, "application/octet-stream");
+                    return new ClientHttpRequest() {
+                        @Override public ClientHttpResponse execute() { return resp; }
+                        @Override public java.io.OutputStream getBody() throws java.io.IOException { return req.getBody(); }
+                        @Override public HttpHeaders getHeaders() { return req.getHeaders(); }
+                        @Override public org.springframework.http.HttpMethod getMethod() { return req.getMethod(); }
+                        @Override public java.net.URI getURI() { return req.getURI(); }
+                        @Override public Map<String, Object> getAttributes() { return req.getAttributes(); }
+                    };
+                })
+                .build();
+
+        GeminiLLMClient llmClient = new GeminiLLMClient(properties, new ObjectMapper(), octetClient);
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("168/2024/NĐ-CP")
+                .article("6")
+                .content("Đi ngược chiều...")
+                .build();
+
+        GeminiGenerationResult result = llmClient.generateAnswer("Đi ngược chiều phạt bao nhiêu?", List.of(doc), "");
+
+        assertFalse(result.isFallback());
+        assertEquals("GEMINI", result.getProvider());
+        assertEquals("gemini-3.5-flash-lite", result.getModelUsed());
+        assertTrue(result.getAnswerText().contains("- Phạt tiền 18-20 triệu đồng."));
+        assertFalse(result.getAnswerText().contains("- - "));
     }
 }

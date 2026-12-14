@@ -152,6 +152,8 @@ public class RAGOrchestrationService {
                 .isFallback(genResult.isFallback())
                 .suggestedActions(suggestedActions)
                 .questionDetail(questionDetail)
+                .provider(genResult.getProvider())
+                .modelUsed(genResult.getModelUsed())
                 .build();
     }
 

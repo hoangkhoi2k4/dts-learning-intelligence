@@ -25,10 +25,12 @@ public class GeminiKeyDiagnosticsLogger {
         String resolvedRewriteKey = rewriteKey.isEmpty() ? answerKey : rewriteKey;
         String groqKey = trimToEmpty(groq.getApiKey());
 
-        log.info("Gemini RAG config -> Answer model='{}' (fallbacks=['{}', '{}'], thinkingBudget={}, key={}), Embedding model='{}' (key={}, fallbackToAnswerKey={}), Rewrite model='{}' (thinkingBudget=0, key={}, fallbackToAnswerKey={}), Groq failover model='{}' (fallback='{}', key={}), topK={}, maxOutputTokens={}, dailyMaxTokens={}",
+        log.info("Gemini RAG config -> primaryProvider='{}', Answer model='{}' (fallbacks=['{}', '{}'], timeoutMs={}, thinkingBudget={}, key={}), Embedding model='{}' (key={}, fallbackToAnswerKey={}), Rewrite model='{}' (thinkingBudget=0, key={}, fallbackToAnswerKey={}), Groq failover model='{}' (fallback='{}', key={}), topK={}, maxOutputTokens={}, dailyMaxTokens={}",
+                ragProperties.getLlm() != null ? ragProperties.getLlm().getPrimaryProvider() : "gemini",
                 gemini.getModel(),
                 gemini.getFallbackModel(),
                 gemini.getSecondaryFallbackModel(),
+                gemini.getLlmTimeoutMs(),
                 Math.max(0, gemini.getThinkingBudget()),
                 maskKey(answerKey),
                 gemini.getEmbeddingModel(),

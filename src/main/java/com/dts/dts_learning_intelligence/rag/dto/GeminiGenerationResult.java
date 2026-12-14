@@ -14,4 +14,6 @@ public class GeminiGenerationResult {
     private int completionTokens;
     private int totalTokens;
     private boolean isFallback;
+    private String provider;
+    private String modelUsed;
 }

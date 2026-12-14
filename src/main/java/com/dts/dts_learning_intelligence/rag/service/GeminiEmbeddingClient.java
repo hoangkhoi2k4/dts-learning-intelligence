@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -63,13 +64,14 @@ public class GeminiEmbeddingClient {
                     "taskType", "RETRIEVAL_QUERY",
                     "outputDimensionality", dimensions
             );
-            String responseJson = restClient.post()
+            byte[] responseBytes = restClient.post()
                     .uri("/models/{model}:embedContent", modelName)
                     .header("x-goog-api-key", apiKey.trim())
                     .body(body)
                     .retrieve()
-                    .body(String.class);
+                    .body(byte[].class);
 
+            String responseJson = responseBytes != null ? new String(responseBytes, StandardCharsets.UTF_8) : "";
             return parseEmbeddingResponse(responseJson, dimensions);
         } catch (Exception ex) {
             log.warn("Gemini embedding call failed ({}): {}", modelName, ex.getMessage());

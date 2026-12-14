@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 public class RAGProperties {
 
     private boolean enabled = true;
+    private LlmProperties llm = new LlmProperties();
     private GeminiProperties gemini = new GeminiProperties();
     private GroqProperties groq = new GroqProperties();
     private TokenLimitsProperties tokenLimits = new TokenLimitsProperties();
@@ -19,16 +20,22 @@ public class RAGProperties {
 
     @Getter
     @Setter
+    public static class LlmProperties {
+        private String primaryProvider = "gemini";
+    }
+
+    @Getter
+    @Setter
     public static class GeminiProperties {
         private String apiKey = "";
         private String embeddingApiKey = "";
         private String rewriteApiKey = "";
-        private String model = "gemini-2.5-flash-lite";
-        private String rewriteModel = "gemini-2.5-flash-lite";
-        private String fallbackModel = "gemini-3.5-flash-lite";
-        private String secondaryFallbackModel = "gemini-flash-latest";
-        private int llmTimeoutMs = 20000;
-        private int rewriteTimeoutMs = 5000;
+        private String model = "gemini-3.5-flash-lite";
+        private String rewriteModel = "gemini-3.5-flash-lite";
+        private String fallbackModel = "gemini-flash-latest";
+        private String secondaryFallbackModel = "";
+        private int llmTimeoutMs = 10000;
+        private int rewriteTimeoutMs = 4000;
         private int thinkingBudget = 1024;
         private int retrievalTopK = 4;
         private String embeddingModel = "gemini-embedding-001";

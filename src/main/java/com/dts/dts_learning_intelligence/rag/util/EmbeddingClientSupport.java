@@ -26,6 +26,7 @@ public final class EmbeddingClientSupport {
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader("Accept", MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }
 
