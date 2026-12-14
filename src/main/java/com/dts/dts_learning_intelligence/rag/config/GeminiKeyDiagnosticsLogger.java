@@ -1,0 +1,66 @@
+package com.dts.dts_learning_intelligence.rag.config;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class GeminiKeyDiagnosticsLogger {
+
+    private final RAGProperties ragProperties;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void logConfiguredKeys() {
+        RAGProperties.GeminiProperties gemini = ragProperties.getGemini();
+
+        String answerKey = trimToEmpty(gemini.getApiKey());
+        String embeddingKey = trimToEmpty(gemini.getEmbeddingApiKey());
+        String resolvedEmbeddingKey = embeddingKey.isEmpty() ? answerKey : embeddingKey;
+        String rewriteKey = trimToEmpty(gemini.getRewriteApiKey());
+        String resolvedRewriteKey = rewriteKey.isEmpty() ? answerKey : rewriteKey;
+
+        log.info("Gemini RAG config -> Answer model='{}' (thinkingBudget={}, key={}), Embedding model='{}' (key={}, fallbackToAnswerKey={}), Rewrite model='{}' (thinkingBudget=0, key={}, fallbackToAnswerKey={}), topK={}, maxOutputTokens={}, dailyMaxTokens={}",
+                gemini.getModel(),
+                Math.max(0, gemini.getThinkingBudget()),
+                maskKey(answerKey),
+                gemini.getEmbeddingModel(),
+                maskKey(resolvedEmbeddingKey),
+                embeddingKey.isEmpty(),
+                gemini.getRewriteModel(),
+                maskKey(resolvedRewriteKey),
+                rewriteKey.isEmpty(),
+                Math.max(1, gemini.getRetrievalTopK()),
+                ragProperties.getTokenLimits().getMaxOutputTokens(),
+                ragProperties.getTokenLimits().getDailyMaxTokens()
+        );
+
+        if (!answerKey.isEmpty() && answerKey.equals(resolvedEmbeddingKey)) {
+            log.warn("Gemini Embedding is sharing the same API key as Answer ({}). Separate projects are recommended to isolate quotas.", maskKey(answerKey));
+        }
+        if (!answerKey.isEmpty() && answerKey.equals(resolvedRewriteKey)) {
+            log.warn("Gemini Rewrite is sharing the same API key as Answer ({}). Set GEMINI_REWRITE_API_KEY to isolate quotas.", maskKey(answerKey));
+        }
+        if (!resolvedEmbeddingKey.isEmpty() && resolvedEmbeddingKey.equals(resolvedRewriteKey)) {
+            log.warn("Gemini Embedding and Rewrite are sharing the same API key ({}). Use separate Google accounts/projects for independent Free Tier quotas.", maskKey(resolvedEmbeddingKey));
+        }
+    }
+
+    static String maskKey(String key) {
+        if (key == null || key.isBlank()) {
+            return "<NOT_SET>";
+        }
+        String trimmed = key.trim();
+        if (trimmed.length() <= 10) {
+            return "***";
+        }
+        return trimmed.substring(0, 6) + "..." + trimmed.substring(trimmed.length() - 4);
+    }
+
+    private String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+}

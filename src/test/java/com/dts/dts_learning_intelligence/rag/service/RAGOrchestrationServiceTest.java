@@ -37,6 +37,8 @@ class RAGOrchestrationServiceTest {
     private CitationValidatorService citationValidatorService;
     @Mock
     private RagChatHistoryService chatHistoryService;
+    @Mock
+    private QueryRewriteService queryRewriteService;
 
     private TrafficDomainGuardService domainGuardService;
     private RAGProperties ragProperties;
@@ -46,6 +48,8 @@ class RAGOrchestrationServiceTest {
     void setUp() {
         ragProperties = new RAGProperties();
         domainGuardService = new TrafficDomainGuardService(ragProperties);
+        lenient().when(queryRewriteService.rewriteIfNeeded(any(), any()))
+                .thenAnswer(inv -> inv.getArgument(0));
         orchestrationService = new RAGOrchestrationService(
                 quotaGuardService,
                 contextAdapterService,
@@ -56,6 +60,7 @@ class RAGOrchestrationServiceTest {
                 citationValidatorService,
                 chatHistoryService,
                 domainGuardService,
+                queryRewriteService,
                 ragProperties
         );
     }
@@ -89,7 +94,7 @@ class RAGOrchestrationServiceTest {
         when(questionLookupService.findQuestionDetail(15)).thenReturn(Optional.of(detail));
         when(contextAdapterService.extractSearchKeywords("THEORY_QUESTION", "15")).thenReturn("tốc độ");
         when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
-        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3))).thenReturn(List.of(doc));
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(4))).thenReturn(List.of(doc));
         when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
         when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
                 GeminiGenerationResult.builder()
@@ -104,7 +109,7 @@ class RAGOrchestrationServiceTest {
         RAGChatResponseDto response = orchestrationService.processChat(userId, request);
 
         ArgumentCaptor<String> queryCaptor = ArgumentCaptor.forClass(String.class);
-        verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3));
+        verify(hybridSearchService).search(queryCaptor.capture(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(4));
         String formulatedQuery = queryCaptor.getValue();
 
         ArgumentCaptor<String> contextCaptor = ArgumentCaptor.forClass(String.class);
@@ -136,7 +141,7 @@ class RAGOrchestrationServiceTest {
         when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
         when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
         when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
-        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(3))).thenReturn(List.of(doc));
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(4))).thenReturn(List.of(doc));
         when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
         when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
                 GeminiGenerationResult.builder()
@@ -175,7 +180,7 @@ class RAGOrchestrationServiceTest {
         when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
         when(queryEmbeddingFailoverService.embedQuery(anyString()))
                 .thenReturn(Optional.of(new QueryEmbeddingResult("[0.1,0.2]", EmbeddingProvider.GEMINI)));
-        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3)))
+        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(4)))
                 .thenReturn(List.of(doc));
         when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
         when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString())).thenReturn(
@@ -192,7 +197,7 @@ class RAGOrchestrationServiceTest {
 
         assertFalse(response.isFallback());
         verify(queryEmbeddingFailoverService).embedQuery("Uống bia lái xe máy có bị tước bằng không?");
-        verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3));
+        verify(hybridSearchService).search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(4));
         verify(chatHistoryService).saveHistory(eq(userId), eq(request), anyString(), anyList(), eq("GENERAL"), eq(false));
     }
 
@@ -236,7 +241,7 @@ class RAGOrchestrationServiceTest {
         when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
         when(queryEmbeddingFailoverService.embedQuery(anyString()))
                 .thenReturn(Optional.of(new QueryEmbeddingResult("[0.1,0.2]", EmbeddingProvider.GEMINI)));
-        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(3)))
+        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), eq(4)))
                 .thenReturn(List.of(lowSimDoc));
         when(quotaGuardService.getRemainingQueries(userId)).thenReturn(30);
 
@@ -247,5 +252,50 @@ class RAGOrchestrationServiceTest {
         assertEquals(30, response.getRemainingDailyQueries());
         verifyNoInteractions(geminiLLMClient, chatHistoryService);
         verify(quotaGuardService, never()).recordUsage(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Dùng câu hỏi đã rewrite để tìm kiếm và trả lời, nhưng vẫn lưu câu hỏi gốc của học viên vào DB")
+    void usesRewrittenQueryForSearchAndAnswerButSavesOriginalQuestionInHistory() {
+        UUID userId = UUID.randomUUID();
+        List<ChatTurnDto> history = List.of(
+                ChatTurnDto.builder().role("user").content("Vượt đèn đỏ ô tô phạt bao nhiêu?").build(),
+                ChatTurnDto.builder().role("assistant").content("Phạt tiền từ 18 đến 20 triệu đồng...").build()
+        );
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Còn xe máy thì sao?")
+                .contextType("GENERAL")
+                .conversationHistory(history)
+                .build();
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("168/2024/NĐ-CP")
+                .article("7")
+                .content("Xử phạt xe mô tô, xe gắn máy vượt đèn đỏ...")
+                .build();
+
+        when(queryRewriteService.rewriteIfNeeded("Còn xe máy thì sao?", history))
+                .thenReturn("Xe máy vượt đèn đỏ bị phạt bao nhiêu tiền?");
+        when(contextAdapterService.extractContextSnippet(any(), any(), any())).thenReturn("");
+        when(contextAdapterService.extractSearchKeywords(any(), any())).thenReturn("");
+        when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(4))).thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(eq("Xe máy vượt đèn đỏ bị phạt bao nhiêu tiền?"), anyList(), anyString()))
+                .thenReturn(GeminiGenerationResult.builder()
+                        .answerText("Theo Điều 7 Nghị định 168/2024/NĐ-CP...")
+                        .totalTokens(320)
+                        .isFallback(false)
+                        .build());
+        when(citationValidatorService.hasValidCitations(anyString(), anyList())).thenReturn(true);
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(29);
+
+        orchestrationService.processChat(userId, request);
+
+        verify(queryEmbeddingFailoverService).embedQuery("Xe máy vượt đèn đỏ bị phạt bao nhiêu tiền?");
+        ArgumentCaptor<RAGChatRequestDto> savedCaptor = ArgumentCaptor.forClass(RAGChatRequestDto.class);
+        verify(chatHistoryService).saveHistory(eq(userId), savedCaptor.capture(), anyString(), anyList(), eq("GENERAL"), eq(false));
+        assertEquals("Còn xe máy thì sao?", savedCaptor.getValue().getMessage());
     }
 }

@@ -27,6 +27,7 @@ public class RAGOrchestrationService {
     private final CitationValidatorService citationValidatorService;
     private final RagChatHistoryService chatHistoryService;
     private final TrafficDomainGuardService domainGuardService;
+    private final QueryRewriteService queryRewriteService;
     private final RAGProperties ragProperties;
 
     public RAGChatResponseDto processChat(UUID userId, RAGChatRequestDto request) {
@@ -45,9 +46,12 @@ public class RAGOrchestrationService {
             }
         }
 
+        // 2.2 Viết lại câu hỏi độc lập nếu có conversationHistory (chỉ dùng nội bộ để search & trả lời, DB vẫn lưu câu hỏi gốc)
+        String workingQuery = queryRewriteService.rewriteIfNeeded(request.getMessage(), request.getConversationHistory());
+
         // 2.5 Tầng 1 Guardrail: Chặn chủ động chào hỏi ngắn & câu hỏi ngoài phạm vi trước khi tạo embedding
         TrafficDomainGuardService.GuardDecision preDecision = domainGuardService.inspectPreRetrieval(
-                request.getMessage(),
+                workingQuery,
                 request.getContextType(),
                 questionDetail
         );
@@ -67,26 +71,27 @@ public class RAGOrchestrationService {
 
         // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (câu hỏi học viên + nội dung câu hỏi thi + từ khóa ngữ cảnh)
         String effectiveSearchQuery = buildEffectiveSearchQuery(
-                request.getMessage(),
+                workingQuery,
                 questionSearchKeywords,
                 contextSearchKeywords
         );
-        log.info("RAG search query formulated: '{}' (from raw message: '{}', questionKeywords: '{}', context: '{}')",
-                effectiveSearchQuery, request.getMessage(), questionSearchKeywords, contextSearchKeywords);
+        log.info("RAG search query formulated: '{}' (from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
+                effectiveSearchQuery, request.getMessage(), workingQuery, questionSearchKeywords, contextSearchKeywords);
 
         // 5. Tìm kiếm kết hợp Hybrid Search (Dual-Provider Vector Failover: HF BGE-M3 -> Gemini -> Multi-Tier FTS + RRF)
-        String semanticSearchQuery = buildSemanticSearchQuery(request.getMessage(), questionDetail, contextSearchKeywords);
+        int topK = Math.max(1, ragProperties.getGemini().getRetrievalTopK());
+        String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords);
         Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(semanticSearchQuery);
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
                 effectiveSearchQuery,
                 queryEmbedding.map(QueryEmbeddingResult::vectorLiteral).orElse(null),
                 queryEmbedding.map(QueryEmbeddingResult::provider).orElse(EmbeddingProvider.BGE_M3),
-                3
+                topK
         );
 
         // 5.5 Tầng 2 Guardrail: Kiểm tra ngưỡng độ liên quan trước khi gọi Gemini LLM
         if (!domainGuardService.isRetrievalRelevant(
-                request.getMessage(),
+                workingQuery,
                 request.getContextType(),
                 questionDetail,
                 retrievedDocs
@@ -105,7 +110,7 @@ public class RAGOrchestrationService {
 
         // 6. Sinh câu trả lời qua Gemini LLM (khóa trần token, có fallback)
         GeminiGenerationResult genResult = geminiLLMClient.generateAnswer(
-                request.getMessage(),
+                workingQuery,
                 retrievedDocs,
                 contextSnippet
         );

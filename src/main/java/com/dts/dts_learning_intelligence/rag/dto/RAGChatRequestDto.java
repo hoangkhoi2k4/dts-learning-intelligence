@@ -1,8 +1,11 @@
 package com.dts.dts_learning_intelligence.rag.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
+
+import java.util.List;
 
 @Getter
 @Setter
@@ -23,4 +26,8 @@ public class RAGChatRequestDto {
 
     @Builder.Default
     private String licenseClass = "B";
+
+    @Valid
+    @Size(max = 10, message = "Lịch sử hội thoại tối đa 10 lượt gần nhất")
+    private List<ChatTurnDto> conversationHistory;
 }

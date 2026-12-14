@@ -234,16 +234,31 @@ class GeminiLLMClientTest {
     }
 
     @Test
-    @DisplayName("Tắt thinkingBudget cho model gemini-2.5 để tránh cắt cụt câu trả lời")
+    @DisplayName("Áp dụng thinkingBudget cho model 2.5 và flash-lite, hỗ trợ ép 0 cho bước rewrite")
     @SuppressWarnings("unchecked")
-    void setsZeroThinkingBudgetOnlyForGemini25Models() {
-        Map<String, Object> body25 = client.buildRequestBody("gemini-2.5-flash", "sys", "user", 4096);
-        Map<String, Object> config25 = (Map<String, Object>) body25.get("generationConfig");
-        assertEquals(4096, config25.get("maxOutputTokens"));
-        assertEquals(Map.of("thinkingBudget", 0), config25.get("thinkingConfig"));
+    void appliesThinkingBudgetFor25AndFlashLiteModels() {
+        Map<String, Object> bodyAnswer25 = client.buildRequestBody("gemini-2.5-flash", "sys", "user", 4096);
+        Map<String, Object> configAnswer25 = (Map<String, Object>) bodyAnswer25.get("generationConfig");
+        assertEquals(4096, configAnswer25.get("maxOutputTokens"));
+        assertEquals(Map.of("thinkingBudget", 1024), configAnswer25.get("thinkingConfig"));
+
+        Map<String, Object> bodyFlashLite = client.buildRequestBody("gemini-flash-lite-latest", "sys", "user", 4096, 0);
+        Map<String, Object> configFlashLite = (Map<String, Object>) bodyFlashLite.get("generationConfig");
+        assertEquals(Map.of("thinkingBudget", 0), configFlashLite.get("thinkingConfig"));
 
         Map<String, Object> body20 = client.buildRequestBody("gemini-2.0-flash", "sys", "user", 4096);
         Map<String, Object> config20 = (Map<String, Object>) body20.get("generationConfig");
         assertFalse(config20.containsKey("thinkingConfig"));
+    }
+
+    @Test
+    @DisplayName("Ưu tiên dùng GEMINI_REWRITE_API_KEY riêng, fallback về GEMINI_API_KEY khi trống")
+    void resolveRewriteApiKeyPrefersDedicatedKey() {
+        properties.getGemini().setApiKey("answer-key-123456");
+        properties.getGemini().setRewriteApiKey("");
+        assertEquals("answer-key-123456", client.resolveRewriteApiKey());
+
+        properties.getGemini().setRewriteApiKey("rewrite-key-abcdef");
+        assertEquals("rewrite-key-abcdef", client.resolveRewriteApiKey());
     }
 }

@@ -41,18 +41,23 @@ dts:
     gemini:
       api-key: ${GEMINI_API_KEY:}
       embedding-api-key: ${GEMINI_EMBEDDING_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-flash-lite-latest}
+      rewrite-api-key: ${GEMINI_REWRITE_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-2.5-flash-lite}
+      rewrite-model: ${GEMINI_REWRITE_MODEL:gemini-2.5-flash-lite}
       fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-2.5-flash}
       llm-timeout-ms: ${GEMINI_LLM_TIMEOUT_MS:12000}
+      rewrite-timeout-ms: ${GEMINI_REWRITE_TIMEOUT_MS:4000}
+      thinking-budget: ${GEMINI_THINKING_BUDGET:1024}
+      retrieval-top-k: ${RAG_RETRIEVAL_TOP_K:4}
       embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
       embedding-dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:1024}
       embedding-timeout-ms: ${GEMINI_EMBEDDING_TIMEOUT_MS:2500}
     token-limits:
       max-query-characters: ${RAG_MAX_QUERY_CHARS:500}
-      max-output-tokens: ${RAG_MAX_OUTPUT_TOKENS:2048}
+      max-output-tokens: ${RAG_MAX_OUTPUT_TOKENS:4096}
       rate-limit-per-minute: ${RAG_RATE_LIMIT_PER_MINUTE:5}
       daily-max-queries: ${RAG_DAILY_MAX_QUERIES:30}
-      daily-max-tokens: ${RAG_DAILY_MAX_TOKENS:40000}
+      daily-max-tokens: ${RAG_DAILY_MAX_TOKENS:100000}
     guardrail:
       enabled: ${RAG_GUARDRAIL_ENABLED:true}
       min-vector-similarity: ${RAG_GUARDRAIL_MIN_SIMILARITY:0.52}

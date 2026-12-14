@@ -118,8 +118,9 @@ public class GeminiLLMClient {
 
         // 4. Gọi API với cơ chế Fallback Model & Exception Fallback
         String trimmedKey = apiKey.trim();
+        int thinkingBudget = Math.max(0, ragProperties.getGemini().getThinkingBudget());
         try {
-            return callModel(modelName, trimmedKey, buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens));
+            return callModel(modelName, trimmedKey, buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens, thinkingBudget));
         } catch (Exception primaryEx) {
             log.warn("Primary Gemini model '{}' failed: {}", modelName, summarizeError(primaryEx));
             String fallbackModel = ragProperties.getGemini().getFallbackModel();
@@ -127,7 +128,7 @@ public class GeminiLLMClient {
                 String resolvedFallback = fallbackModel.trim();
                 try {
                     log.info("Retrying RAG generation with fallback Gemini model '{}'.", resolvedFallback);
-                    return callModel(resolvedFallback, trimmedKey, buildRequestBody(resolvedFallback, systemInstruction, userContent, maxOutputTokens));
+                    return callModel(resolvedFallback, trimmedKey, buildRequestBody(resolvedFallback, systemInstruction, userContent, maxOutputTokens, thinkingBudget));
                 } catch (Exception fallbackEx) {
                     log.error("Fallback Gemini model '{}' also failed: {}", resolvedFallback, summarizeError(fallbackEx));
                 }
@@ -136,14 +137,41 @@ public class GeminiLLMClient {
         }
     }
 
+    /**
+     * Viết lại câu hỏi đa lượt bằng key riêng (GEMINI_REWRITE_API_KEY) và tắt thinkingBudget (= 0).
+     */
+    public GeminiGenerationResult rewriteQuery(String systemInstruction, String userContent) {
+        String resolvedKey = resolveRewriteApiKey();
+        if (resolvedKey == null || resolvedKey.isBlank()) {
+            throw new IllegalStateException("Chưa cấu hình GEMINI_REWRITE_API_KEY hoặc GEMINI_API_KEY.");
+        }
+        String rewriteModel = ragProperties.getGemini().getRewriteModel();
+        if (rewriteModel == null || rewriteModel.isBlank()) {
+            rewriteModel = "gemini-2.5-flash-lite";
+        }
+        Map<String, Object> body = buildRequestBody(rewriteModel.trim(), systemInstruction, userContent, 256, 0);
+        return callModel(rewriteModel.trim(), resolvedKey.trim(), body);
+    }
+
+    String resolveRewriteApiKey() {
+        String dedicated = ragProperties.getGemini().getRewriteApiKey();
+        if (dedicated != null && !dedicated.isBlank()) {
+            return dedicated;
+        }
+        return ragProperties.getGemini().getApiKey();
+    }
+
     Map<String, Object> buildRequestBody(String modelName, String systemInstruction, String userContent, int maxOutputTokens) {
+        return buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens, ragProperties.getGemini().getThinkingBudget());
+    }
+
+    Map<String, Object> buildRequestBody(String modelName, String systemInstruction, String userContent, int maxOutputTokens, int thinkingBudget) {
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         generationConfig.put("maxOutputTokens", maxOutputTokens);
         generationConfig.put("temperature", 0.2);
         generationConfig.put("topP", 0.8);
-        if (modelName != null && modelName.contains("2.5")) {
-            // Tắt thinking budget cho 2.5 để tránh trừ vào maxOutputTokens gây cụt chữ tiếng Việt
-            generationConfig.put("thinkingConfig", Map.of("thinkingBudget", 0));
+        if (modelName != null && (modelName.contains("2.5") || modelName.contains("flash-lite"))) {
+            generationConfig.put("thinkingConfig", Map.of("thinkingBudget", Math.max(0, thinkingBudget)));
         }
 
         return Map.of(
