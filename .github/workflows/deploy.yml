@@ -32,7 +32,12 @@ jobs:
           cache: maven
 
       - name: Run Java Unit Tests
-        run: chmod +x mvnw && ./mvnw test -B
+        run: |
+          if command -v mvn >/dev/null 2>&1; then
+            mvn test -B
+          else
+            chmod +x mvnw && ./mvnw test -B
+          fi
 
       - name: Run Python Preprocessing Tests
         run: python3 -m unittest discover -s scripts/legal_preprocessing/tests -v
