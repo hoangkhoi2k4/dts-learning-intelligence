@@ -42,11 +42,11 @@ dts:
       api-key: ${GEMINI_API_KEY:}
       embedding-api-key: ${GEMINI_EMBEDDING_API_KEY:}
       rewrite-api-key: ${GEMINI_REWRITE_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-2.5-flash-lite}
-      rewrite-model: ${GEMINI_REWRITE_MODEL:gemini-2.5-flash-lite}
-      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-2.5-flash}
-      llm-timeout-ms: ${GEMINI_LLM_TIMEOUT_MS:12000}
-      rewrite-timeout-ms: ${GEMINI_REWRITE_TIMEOUT_MS:4000}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      rewrite-model: ${GEMINI_REWRITE_MODEL:gemini-3.5-flash-lite}
+      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-flash-latest}
+      llm-timeout-ms: ${GEMINI_LLM_TIMEOUT_MS:20000}
+      rewrite-timeout-ms: ${GEMINI_REWRITE_TIMEOUT_MS:5000}
       thinking-budget: ${GEMINI_THINKING_BUDGET:1024}
       retrieval-top-k: ${RAG_RETRIEVAL_TOP_K:4}
       embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}

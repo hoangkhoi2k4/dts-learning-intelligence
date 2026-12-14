@@ -147,7 +147,7 @@ public class GeminiLLMClient {
         }
         String rewriteModel = ragProperties.getGemini().getRewriteModel();
         if (rewriteModel == null || rewriteModel.isBlank()) {
-            rewriteModel = "gemini-2.5-flash-lite";
+            rewriteModel = "gemini-3.5-flash-lite";
         }
         Map<String, Object> body = buildRequestBody(rewriteModel.trim(), systemInstruction, userContent, 256, 0);
         return callModel(rewriteModel.trim(), resolvedKey.trim(), body);
@@ -170,8 +170,10 @@ public class GeminiLLMClient {
         generationConfig.put("maxOutputTokens", maxOutputTokens);
         generationConfig.put("temperature", 0.2);
         generationConfig.put("topP", 0.8);
-        if (modelName != null && (modelName.contains("2.5") || modelName.contains("flash-lite"))) {
+        if (modelName != null && modelName.contains("2.5")) {
             generationConfig.put("thinkingConfig", Map.of("thinkingBudget", Math.max(0, thinkingBudget)));
+        } else if (modelName != null && (modelName.contains("3.") || modelName.contains("4.") || modelName.contains("-latest"))) {
+            generationConfig.put("thinkingConfig", Map.of("thinkingLevel", resolveThinkingLevel(thinkingBudget)));
         }
 
         return Map.of(
@@ -183,6 +185,19 @@ public class GeminiLLMClient {
                 ),
                 "generationConfig", generationConfig
         );
+    }
+
+    static String resolveThinkingLevel(int thinkingBudget) {
+        if (thinkingBudget <= 0) {
+            return "minimal";
+        }
+        if (thinkingBudget <= 1024) {
+            return "low";
+        }
+        if (thinkingBudget <= 4096) {
+            return "medium";
+        }
+        return "high";
     }
 
     private GeminiGenerationResult callModel(String modelName, String apiKey, Map<String, Object> requestBody) {

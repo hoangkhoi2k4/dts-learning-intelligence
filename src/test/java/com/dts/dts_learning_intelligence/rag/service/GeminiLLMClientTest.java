@@ -234,17 +234,25 @@ class GeminiLLMClientTest {
     }
 
     @Test
-    @DisplayName("Áp dụng thinkingBudget cho model 2.5 và flash-lite, hỗ trợ ép 0 cho bước rewrite")
+    @DisplayName("Áp dụng thinkingBudget cho 2.5 và thinkingLevel cho 3.5+ / -latest")
     @SuppressWarnings("unchecked")
-    void appliesThinkingBudgetFor25AndFlashLiteModels() {
+    void appliesThinkingBudgetFor25AndThinkingLevelFor35Models() {
         Map<String, Object> bodyAnswer25 = client.buildRequestBody("gemini-2.5-flash", "sys", "user", 4096);
         Map<String, Object> configAnswer25 = (Map<String, Object>) bodyAnswer25.get("generationConfig");
         assertEquals(4096, configAnswer25.get("maxOutputTokens"));
         assertEquals(Map.of("thinkingBudget", 1024), configAnswer25.get("thinkingConfig"));
 
-        Map<String, Object> bodyFlashLite = client.buildRequestBody("gemini-flash-lite-latest", "sys", "user", 4096, 0);
-        Map<String, Object> configFlashLite = (Map<String, Object>) bodyFlashLite.get("generationConfig");
-        assertEquals(Map.of("thinkingBudget", 0), configFlashLite.get("thinkingConfig"));
+        Map<String, Object> bodyAnswer35 = client.buildRequestBody("gemini-3.5-flash-lite", "sys", "user", 4096);
+        Map<String, Object> configAnswer35 = (Map<String, Object>) bodyAnswer35.get("generationConfig");
+        assertEquals(Map.of("thinkingLevel", "low"), configAnswer35.get("thinkingConfig"));
+
+        Map<String, Object> bodyRewrite35 = client.buildRequestBody("gemini-3.5-flash-lite", "sys", "user", 256, 0);
+        Map<String, Object> configRewrite35 = (Map<String, Object>) bodyRewrite35.get("generationConfig");
+        assertEquals(Map.of("thinkingLevel", "minimal"), configRewrite35.get("thinkingConfig"));
+
+        Map<String, Object> bodyLatest = client.buildRequestBody("gemini-flash-latest", "sys", "user", 4096, 2048);
+        Map<String, Object> configLatest = (Map<String, Object>) bodyLatest.get("generationConfig");
+        assertEquals(Map.of("thinkingLevel", "medium"), configLatest.get("thinkingConfig"));
 
         Map<String, Object> body20 = client.buildRequestBody("gemini-2.0-flash", "sys", "user", 4096);
         Map<String, Object> config20 = (Map<String, Object>) body20.get("generationConfig");

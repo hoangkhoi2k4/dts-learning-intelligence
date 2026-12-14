@@ -22,11 +22,11 @@ public class RAGProperties {
         private String apiKey = "";
         private String embeddingApiKey = "";
         private String rewriteApiKey = "";
-        private String model = "gemini-2.5-flash-lite";
-        private String rewriteModel = "gemini-2.5-flash-lite";
-        private String fallbackModel = "gemini-2.5-flash";
-        private int llmTimeoutMs = 12000;
-        private int rewriteTimeoutMs = 4000;
+        private String model = "gemini-3.5-flash-lite";
+        private String rewriteModel = "gemini-3.5-flash-lite";
+        private String fallbackModel = "gemini-flash-latest";
+        private int llmTimeoutMs = 20000;
+        private int rewriteTimeoutMs = 5000;
         private int thinkingBudget = 1024;
         private int retrievalTopK = 4;
         private String embeddingModel = "gemini-embedding-001";
