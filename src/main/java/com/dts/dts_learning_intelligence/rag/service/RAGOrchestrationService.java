@@ -69,18 +69,20 @@ public class RAGOrchestrationService {
                 ? VietnameseQueryCleaner.clean(questionDetail.getQuestionText()).rawKeywords()
                 : "";
 
-        // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (câu hỏi học viên + nội dung câu hỏi thi + từ khóa ngữ cảnh)
+        // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (lượt đầu ưu tiên câu hỏi đề thi; lượt hỏi bồi ưu tiên workingQuery đã rewrite)
+        boolean isFollowUpTurn = request.getConversationHistory() != null && !request.getConversationHistory().isEmpty();
         String effectiveSearchQuery = buildEffectiveSearchQuery(
                 workingQuery,
                 questionSearchKeywords,
-                contextSearchKeywords
+                contextSearchKeywords,
+                isFollowUpTurn
         );
-        log.info("RAG search query formulated: '{}' (from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
-                effectiveSearchQuery, request.getMessage(), workingQuery, questionSearchKeywords, contextSearchKeywords);
+        log.info("RAG search query formulated: '{}' (followUp={}, from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
+                effectiveSearchQuery, isFollowUpTurn, request.getMessage(), workingQuery, questionSearchKeywords, contextSearchKeywords);
 
         // 5. Tìm kiếm kết hợp Hybrid Search (Dual-Provider Vector Failover: HF BGE-M3 -> Gemini -> Multi-Tier FTS + RRF)
         int topK = Math.max(1, ragProperties.getGemini().getRetrievalTopK());
-        String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords);
+        String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords, isFollowUpTurn);
         Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(semanticSearchQuery);
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
                 effectiveSearchQuery,
@@ -186,15 +188,27 @@ public class RAGOrchestrationService {
         );
     }
 
-    private String buildEffectiveSearchQuery(String userMessage, String questionKeywords, String contextKeywords) {
+    private String buildEffectiveSearchQuery(
+            String userMessage,
+            String questionKeywords,
+            String contextKeywords,
+            boolean isFollowUpTurn
+    ) {
         String cleanedUser = VietnameseQueryCleaner.clean(userMessage).rawKeywords();
         java.util.LinkedHashSet<String> mergedTokens = new java.util.LinkedHashSet<>();
 
-        for (String segment : List.of(
-                questionKeywords != null ? questionKeywords : "",
-                contextKeywords != null ? contextKeywords : "",
-                cleanedUser != null ? cleanedUser : ""
-        )) {
+        List<String> segments = isFollowUpTurn
+                ? List.of(
+                        cleanedUser != null ? cleanedUser : "",
+                        contextKeywords != null ? contextKeywords : ""
+                )
+                : List.of(
+                        questionKeywords != null ? questionKeywords : "",
+                        contextKeywords != null ? contextKeywords : "",
+                        cleanedUser != null ? cleanedUser : ""
+                );
+
+        for (String segment : segments) {
             if (!segment.isBlank()) {
                 for (String token : segment.trim().split("\\s+")) {
                     if (!token.isBlank()) {
@@ -209,7 +223,15 @@ public class RAGOrchestrationService {
         return String.join(" ", mergedTokens);
     }
 
-    private String buildSemanticSearchQuery(String userMessage, QuestionDetailDto questionDetail, String contextKeywords) {
+    private String buildSemanticSearchQuery(
+            String userMessage,
+            QuestionDetailDto questionDetail,
+            String contextKeywords,
+            boolean isFollowUpTurn
+    ) {
+        if (isFollowUpTurn && userMessage != null && !userMessage.isBlank()) {
+            return userMessage.trim();
+        }
         StringBuilder sb = new StringBuilder();
         if (questionDetail != null && questionDetail.getQuestionText() != null && !questionDetail.getQuestionText().isBlank()) {
             sb.append(questionDetail.getQuestionText().trim()).append(' ');

@@ -298,4 +298,55 @@ class RAGOrchestrationServiceTest {
         verify(chatHistoryService).saveHistory(eq(userId), savedCaptor.capture(), anyString(), anyList(), eq("GENERAL"), eq(false));
         assertEquals("Còn xe máy thì sao?", savedCaptor.getValue().getMessage());
     }
+
+    @Test
+    @DisplayName("Hỏi bồi trong THEORY_QUESTION ưu tiên workingQuery đã rewrite thay vì lặp lại toàn bộ câu hỏi đề thi khi tìm kiếm")
+    void followUpInTheoryQuestionPrioritizesRewrittenQueryForRetrieval() {
+        UUID userId = UUID.randomUUID();
+        List<ChatTurnDto> history = List.of(
+                ChatTurnDto.builder().role("user").content("Giải thích câu #867 giúp tôi").build(),
+                ChatTurnDto.builder().role("assistant").content("Xe ô tô phải có đủ đèn chiếu sáng gần, xa và đèn soi biển số...").build()
+        );
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Hệ thống chiếu sáng này áp dụng cho xe nào?")
+                .contextType("THEORY_QUESTION")
+                .contextRefId("867")
+                .selectedAnswer("B")
+                .conversationHistory(history)
+                .build();
+
+        QuestionDetailDto detail = QuestionDetailDto.builder()
+                .questionId(867)
+                .questionText("Xe ô tô tham gia giao thông trên đường bộ phải có đủ các loại đèn nào dưới đây?")
+                .correctAnswer("D")
+                .options(List.of())
+                .build();
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("36/2024/QH15")
+                .article("35")
+                .content("Điều kiện kỹ thuật hệ thống đèn chiếu sáng xe cơ giới...")
+                .build();
+
+        when(questionLookupService.findQuestionDetail(867)).thenReturn(Optional.of(detail));
+        when(queryRewriteService.rewriteIfNeeded("Hệ thống chiếu sáng này áp dụng cho xe nào?", history))
+                .thenReturn("Quy định hệ thống đèn chiếu sáng xe ô tô áp dụng cho loại xe cơ giới nào?");
+        when(contextAdapterService.extractSearchKeywords("THEORY_QUESTION", "867")).thenReturn("đèn chiếu sáng");
+        when(queryEmbeddingFailoverService.embedQuery(anyString())).thenReturn(Optional.empty());
+        when(hybridSearchService.search(anyString(), isNull(), eq(EmbeddingProvider.BGE_M3), eq(4))).thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(anyString(), anyList(), anyString()))
+                .thenReturn(GeminiGenerationResult.builder()
+                        .answerText("Áp dụng cho xe cơ giới...")
+                        .totalTokens(200)
+                        .isFallback(false)
+                        .build());
+        when(citationValidatorService.hasValidCitations(anyString(), anyList())).thenReturn(true);
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(28);
+
+        orchestrationService.processChat(userId, request);
+
+        verify(queryEmbeddingFailoverService).embedQuery("Quy định hệ thống đèn chiếu sáng xe ô tô áp dụng cho loại xe cơ giới nào?");
+    }
 }
