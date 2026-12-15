@@ -23,6 +23,10 @@ public class DTSContextAdapterService {
     private static final String DEFAULT_BANK_VERSION = "dts-2026-600-v1";
 
     public String extractContextSnippet(String contextType, String contextRefId, String licenseClass) {
+        return extractContextSnippet(contextType, contextRefId, licenseClass, null);
+    }
+
+    public String extractContextSnippet(String contextType, String contextRefId, String licenseClass, String bankVersion) {
         if (contextType == null || contextRefId == null || contextRefId.isBlank()) {
             return "";
         }
@@ -31,7 +35,7 @@ public class DTSContextAdapterService {
             switch (contextType.toUpperCase()) {
                 case "THEORY_QUESTION" -> {
                     int questionId = Integer.parseInt(contextRefId);
-                    var mappingOpt = mappingRepository.findByBankVersionAndAnyQuestionId(DEFAULT_BANK_VERSION, questionId);
+                    var mappingOpt = resolveMapping(questionId, bankVersion);
                     if (mappingOpt.isPresent()) {
                         QuestionSkillMapping q = mappingOpt.get();
                         String skillName = resolveSkillName(q.getPrimarySkillCode());
@@ -39,9 +43,6 @@ public class DTSContextAdapterService {
                                 questionId, licenseClass != null ? licenseClass : "B", skillName, q.getPrimarySkillCode(), q.getIsCritical());
                     }
                     return String.format("Học viên đang hỏi về câu hỏi lý thuyết số %d.", questionId);
-                }
-                case "SIMULATION_SCENARIO" -> {
-                    return String.format("Học viên đang thắc mắc về tình huống mô phỏng video số %s.", contextRefId);
                 }
                 default -> {
                     return "";
@@ -57,6 +58,10 @@ public class DTSContextAdapterService {
      * Trích xuất từ khóa pháp lý cốt lõi từ ngữ cảnh để bổ trợ cho bộ tìm kiếm RAG
      */
     public String extractSearchKeywords(String contextType, String contextRefId) {
+        return extractSearchKeywords(contextType, contextRefId, null);
+    }
+
+    public String extractSearchKeywords(String contextType, String contextRefId, String bankVersion) {
         if (contextType == null || contextRefId == null || contextRefId.isBlank()) {
             return "";
         }
@@ -64,7 +69,7 @@ public class DTSContextAdapterService {
         try {
             if ("THEORY_QUESTION".equalsIgnoreCase(contextType)) {
                 int questionId = Integer.parseInt(contextRefId);
-                var mappingOpt = mappingRepository.findByBankVersionAndAnyQuestionId(DEFAULT_BANK_VERSION, questionId);
+                var mappingOpt = resolveMapping(questionId, bankVersion);
                 if (mappingOpt.isPresent()) {
                     String skillName = resolveSkillName(mappingOpt.get().getPrimarySkillCode());
                     return VietnameseQueryCleaner.clean(skillName).rawKeywords();
@@ -74,6 +79,20 @@ public class DTSContextAdapterService {
             log.warn("Could not extract search keywords for type {} with refId {}: {}", contextType, contextRefId, e.getMessage());
         }
         return "";
+    }
+
+    private Optional<QuestionSkillMapping> resolveMapping(int questionId, String bankVersion) {
+        if (bankVersion != null && !bankVersion.isBlank()) {
+            Optional<QuestionSkillMapping> matched = mappingRepository.findByBankVersionAndAnyQuestionId(bankVersion.trim(), questionId);
+            if (matched.isPresent()) {
+                return matched;
+            }
+        }
+        Optional<QuestionSkillMapping> latest = mappingRepository.findLatestPublishedByAnyQuestionId(questionId);
+        if (latest != null && latest.isPresent()) {
+            return latest;
+        }
+        return mappingRepository.findByBankVersionAndAnyQuestionId(DEFAULT_BANK_VERSION, questionId);
     }
 
     private String resolveSkillName(String skillCode) {

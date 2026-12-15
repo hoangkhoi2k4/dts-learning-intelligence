@@ -39,4 +39,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .body(Map.of("error", "DAILY_QUOTA_EXCEEDED", "message", ex.getMessage()));
     }
+
+    @ExceptionHandler(com.dts.dts_learning_intelligence.rag.exception.UserAiBlockedException.class)
+    public ResponseEntity<?> handleUserAiBlocked(com.dts.dts_learning_intelligence.rag.exception.UserAiBlockedException ex) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("error", "USER_AI_BLOCKED");
+        body.put("message", ex.getMessage());
+        body.put("permanent", ex.isPermanent());
+        body.put("blockedUntil", ex.getBlockedUntil());
+        body.put("reason", ex.getReason());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
 }

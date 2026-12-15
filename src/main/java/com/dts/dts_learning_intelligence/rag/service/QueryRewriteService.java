@@ -2,6 +2,7 @@ package com.dts.dts_learning_intelligence.rag.service;
 
 import com.dts.dts_learning_intelligence.rag.dto.ChatTurnDto;
 import com.dts.dts_learning_intelligence.rag.dto.GeminiGenerationResult;
+import com.dts.dts_learning_intelligence.rag.dto.QueryRewriteResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,15 +31,22 @@ public class QueryRewriteService {
     private final GeminiLLMClient geminiLLMClient;
 
     public String rewriteIfNeeded(String latestMessage, List<ChatTurnDto> conversationHistory) {
+        return rewriteWithUsage(latestMessage, conversationHistory).query();
+    }
+
+    /**
+     * Viết lại câu hỏi nối tiếp thành câu độc lập và trả kèm tổng token tiêu thụ cho mục đích kế toán quota.
+     */
+    public QueryRewriteResult rewriteWithUsage(String latestMessage, List<ChatTurnDto> conversationHistory) {
         if (latestMessage == null || latestMessage.isBlank() || conversationHistory == null || conversationHistory.isEmpty()) {
-            return latestMessage;
+            return QueryRewriteResult.unchanged(latestMessage);
         }
 
         List<ChatTurnDto> recentTurns = conversationHistory.stream()
                 .filter(turn -> turn != null && turn.getContent() != null && !turn.getContent().isBlank())
                 .toList();
         if (recentTurns.isEmpty()) {
-            return latestMessage;
+            return QueryRewriteResult.unchanged(latestMessage);
         }
 
         int fromIndex = Math.max(0, recentTurns.size() - MAX_RECENT_TURNS);
@@ -58,16 +66,17 @@ public class QueryRewriteService {
 
         try {
             GeminiGenerationResult result = geminiLLMClient.rewriteQuery(REWRITE_SYSTEM_INSTRUCTION, prompt.toString());
+            int tokensUsed = Math.max(0, result.getTotalTokens());
             String rewritten = result.getAnswerText() != null ? result.getAnswerText().trim() : "";
             if (rewritten.isEmpty() || rewritten.length() > 500) {
                 log.warn("Query rewrite returned empty/oversized text (len={}), falling back to original message.", rewritten.length());
-                return latestMessage;
+                return new QueryRewriteResult(latestMessage, tokensUsed, false);
             }
-            log.info("Query rewritten from '{}' -> '{}' (tokens={})", latestMessage, rewritten, result.getTotalTokens());
-            return rewritten;
+            log.info("Query rewritten from '{}' -> '{}' (tokens={})", latestMessage, rewritten, tokensUsed);
+            return new QueryRewriteResult(rewritten, tokensUsed, !rewritten.equals(latestMessage.trim()));
         } catch (Exception ex) {
             log.warn("Query rewrite failed ({}), falling back to original message.", ex.getMessage());
-            return latestMessage;
+            return QueryRewriteResult.unchanged(latestMessage);
         }
     }
 }

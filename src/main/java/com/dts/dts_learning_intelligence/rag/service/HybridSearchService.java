@@ -22,9 +22,24 @@ public class HybridSearchService {
     private static final int RRF_K = 60;
     private static final double WEIGHT_VECTOR = 0.5;
     private static final double WEIGHT_KEYWORD = 0.5;
+    private static final int MULTI_VEHICLE_MIN_TOP_K = 6;
+    private static final int MAX_PER_VEHICLE_GROUP_IN_ROUND_ROBIN = 2;
+
+    private enum VehicleGroup {
+        TWO_WHEELER(List.of("xe may", "xe mo to", "mo to", "xe gan may", "gan may")),
+        FOUR_WHEELER(List.of("o to", "xe hoi", "xe con", "xe tai", "xe khach", "xe buyt", "dau keo", "ro mooc")),
+        NON_MOTORIZED(List.of("xe dap", "xe tho so", "xe xich lo")),
+        PEDESTRIAN(List.of("nguoi di bo", "di bo"));
+
+        private final List<String> keywords;
+
+        VehicleGroup(List<String> keywords) {
+            this.keywords = keywords;
+        }
+    }
 
     public List<ScoredDocumentDto> search(String queryText, String queryVector, int topK) {
-        return search(queryText, queryVector, EmbeddingProvider.BGE_M3, topK);
+        return search(queryText, queryVector, EmbeddingProvider.GEMINI, topK);
     }
 
     public List<ScoredDocumentDto> search(String queryText, String queryVector, EmbeddingProvider provider, int topK) {
@@ -32,16 +47,17 @@ public class HybridSearchService {
             return Collections.emptyList();
         }
 
-        int candidateLimit = Math.max(topK * 3, 15);
+        Set<VehicleGroup> detectedVehicleGroups = detectVehicleGroups(queryText);
+        boolean isMultiVehicleComparison = detectedVehicleGroups.size() >= 2;
+        int effectiveTopK = isMultiVehicleComparison ? Math.max(topK, MULTI_VEHICLE_MIN_TOP_K) : topK;
+        int candidateLimit = isMultiVehicleComparison ? Math.max(effectiveTopK * 4, 24) : Math.max(topK * 3, 15);
         Map<UUID, ScoredDocumentDto> scoredMap = new HashMap<>();
 
-        // 1. Vector Search (nếu có vector truyền vào và pgvector khả dụng)
+        // 1. Vector Search (chỉ dùng không gian vector embedding_gemini 1024 chiều khi pgvector khả dụng)
         if (queryVector != null && !queryVector.trim().isEmpty()) {
             try {
-                EmbeddingProvider resolvedProvider = provider != null ? provider : EmbeddingProvider.BGE_M3;
-                List<LegalKnowledgeChunkRepository.VectorSearchHit> vectorResults = resolvedProvider == EmbeddingProvider.GEMINI
-                        ? repository.searchSimilarGeminiVectorsWithScore(queryVector, candidateLimit)
-                        : repository.searchSimilarVectorsWithScore(queryVector, candidateLimit);
+                List<LegalKnowledgeChunkRepository.VectorSearchHit> vectorResults =
+                        repository.searchSimilarGeminiVectorsWithScore(queryVector, candidateLimit);
                 for (int rank = 0; rank < vectorResults.size(); rank++) {
                     LegalKnowledgeChunkRepository.VectorSearchHit hit = vectorResults.get(rank);
                     int currentRank = rank + 1;
@@ -79,11 +95,77 @@ public class HybridSearchService {
             log.warn("Keyword search encountered an issue: {}", e.getMessage());
         }
 
-        // 3. Sắp xếp theo RRF Score giảm dần và lấy Top K
-        return scoredMap.values().stream()
+        List<ScoredDocumentDto> sorted = scoredMap.values().stream()
                 .sorted(Comparator.comparingDouble(ScoredDocumentDto::getRrfScore).reversed())
-                .limit(topK)
                 .toList();
+
+        // 3. Nếu câu hỏi so sánh >= 2 nhóm phương tiện, ưu tiên giữ đa dạng tài liệu cho từng nhóm trước khi cắt Top K
+        if (isMultiVehicleComparison && sorted.size() > 1) {
+            return selectDiversifiedMultiVehicleResults(sorted, detectedVehicleGroups, effectiveTopK);
+        }
+
+        return sorted.stream()
+                .limit(effectiveTopK)
+                .toList();
+    }
+
+    static Set<VehicleGroup> detectVehicleGroups(String queryText) {
+        String padded = " " + TrafficDomainGuardService.normalize(queryText) + " ";
+        EnumSet<VehicleGroup> groups = EnumSet.noneOf(VehicleGroup.class);
+        for (VehicleGroup group : VehicleGroup.values()) {
+            for (String kw : group.keywords) {
+                if (padded.contains(" " + kw + " ")) {
+                    groups.add(group);
+                    break;
+                }
+            }
+        }
+        return groups;
+    }
+
+    private List<ScoredDocumentDto> selectDiversifiedMultiVehicleResults(
+            List<ScoredDocumentDto> sortedDocs,
+            Set<VehicleGroup> detectedGroups,
+            int limit
+    ) {
+        Map<VehicleGroup, List<ScoredDocumentDto>> buckets = new LinkedHashMap<>();
+        for (VehicleGroup group : detectedGroups) {
+            buckets.put(group, new ArrayList<>());
+        }
+
+        for (ScoredDocumentDto doc : sortedDocs) {
+            String docText = ((doc.getDocumentTitle() != null ? doc.getDocumentTitle() : "") + " "
+                    + (doc.getContent() != null ? doc.getContent() : ""));
+            Set<VehicleGroup> docGroups = detectVehicleGroups(docText);
+            for (VehicleGroup group : detectedGroups) {
+                if (docGroups.contains(group)) {
+                    buckets.get(group).add(doc);
+                }
+            }
+        }
+
+        LinkedHashMap<UUID, ScoredDocumentDto> selected = new LinkedHashMap<>();
+        for (int round = 0; round < MAX_PER_VEHICLE_GROUP_IN_ROUND_ROBIN && selected.size() < limit; round++) {
+            for (List<ScoredDocumentDto> bucket : buckets.values()) {
+                for (ScoredDocumentDto candidate : bucket) {
+                    if (!selected.containsKey(candidate.getId())) {
+                        selected.put(candidate.getId(), candidate);
+                        break;
+                    }
+                }
+                if (selected.size() >= limit) {
+                    break;
+                }
+            }
+        }
+
+        for (ScoredDocumentDto doc : sortedDocs) {
+            if (selected.size() >= limit) {
+                break;
+            }
+            selected.putIfAbsent(doc.getId(), doc);
+        }
+        return new ArrayList<>(selected.values());
     }
 
     public List<LegalSourceDto> toSources(List<ScoredDocumentDto> scoredDocs) {

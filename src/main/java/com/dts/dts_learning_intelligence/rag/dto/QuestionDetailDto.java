@@ -15,6 +15,7 @@ import java.util.Map;
 public class QuestionDetailDto {
     private Integer questionId;
     private Integer sourceQuestionId;
+    private String bankVersion;
     private Integer chapter;
     private String questionText;
     private List<Map<String, Object>> options;

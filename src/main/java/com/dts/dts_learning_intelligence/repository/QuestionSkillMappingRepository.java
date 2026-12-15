@@ -47,4 +47,13 @@ public interface QuestionSkillMappingRepository extends JpaRepository<QuestionSk
     Optional<QuestionSkillMapping> findByBankVersionAndAnyQuestionId(
             @Param("bankVersion") String bankVersion,
             @Param("questionId") Integer questionId);
+
+    @Query(value = """
+            SELECT * FROM question_skill_mapping m
+            WHERE (m.practice_question_id = :questionId OR m.source_question_id = :questionId)
+              AND m.status = 'PUBLISHED'
+            ORDER BY m.published_at DESC
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<QuestionSkillMapping> findLatestPublishedByAnyQuestionId(@Param("questionId") Integer questionId);
 }

@@ -3,7 +3,12 @@ package com.dts.dts_learning_intelligence.rag.controller;
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.AdminUserRagUsageDto;
 import com.dts.dts_learning_intelligence.rag.dto.GrantBonusQueriesRequestDto;
+import com.dts.dts_learning_intelligence.rag.dto.LockUserAiRequestDto;
+import com.dts.dts_learning_intelligence.rag.entity.UserAiRestriction;
+import com.dts.dts_learning_intelligence.rag.service.RagAdminKnowledgeService;
+import com.dts.dts_learning_intelligence.rag.service.RagEvaluationService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
+import com.dts.dts_learning_intelligence.rag.service.UserAiRestrictionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,7 +18,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +32,12 @@ class RAGAdminControllerTest {
 
     @Mock
     private TokenQuotaGuardService quotaGuardService;
+    @Mock
+    private UserAiRestrictionService restrictionService;
+    @Mock
+    private RagAdminKnowledgeService knowledgeService;
+    @Mock
+    private RagEvaluationService evaluationService;
 
     private RAGProperties ragProperties;
     private RAGAdminController controller;
@@ -31,7 +45,8 @@ class RAGAdminControllerTest {
     @BeforeEach
     void setUp() {
         ragProperties = new RAGProperties();
-        controller = new RAGAdminController(quotaGuardService, ragProperties);
+        controller = new RAGAdminController(
+                quotaGuardService, restrictionService, knowledgeService, evaluationService, ragProperties);
     }
 
     @Test
@@ -60,6 +75,7 @@ class RAGAdminControllerTest {
                 .build();
 
         when(quotaGuardService.getDailyUsageForAdmin(date)).thenReturn(List.of(usageDto));
+        when(restrictionService.getActiveRestrictionsByUserId()).thenReturn(Map.of());
         when(quotaGuardService.grantBonusQueries(userId, date, 20, "Hỗ trợ học viên")).thenReturn(usageDto);
 
         var listResponse = controller.getDailyUsersUsage("ROLE_USER,ROLE_ADMIN", date);
@@ -74,5 +90,38 @@ class RAGAdminControllerTest {
         var grantResponse = controller.grantBonusQueries("ROLE_ADMIN", userId, req);
         assertEquals(200, grantResponse.getStatusCode().value());
         assertEquals(50, grantResponse.getBody().getEffectiveDailyLimit());
+    }
+
+    @Test
+    @DisplayName("ROLE_ADMIN khóa AI theo ngày/vĩnh viễn và mở khóa thành công")
+    void allowsAdminToLockAndUnlockUserAi() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        OffsetDateTime expires = OffsetDateTime.now().plusDays(7);
+
+        UserAiRestriction locked = UserAiRestriction.builder()
+                .userId(userId)
+                .restrictionType(UserAiRestriction.TYPE_TEMPORARY)
+                .expiresAt(expires)
+                .reason("Spam hệ thống")
+                .active(true)
+                .build();
+        when(restrictionService.lockUser(userId, adminId, 7, false, "Spam hệ thống")).thenReturn(locked);
+
+        var lockResp = controller.lockUserAi(
+                "ROLE_ADMIN",
+                adminId,
+                userId,
+                LockUserAiRequestDto.builder().durationDays(7).permanent(false).reason("Spam hệ thống").build()
+        );
+        assertEquals(200, lockResp.getStatusCode().value());
+        assertEquals(true, lockResp.getBody().get("aiLocked"));
+        assertEquals(false, lockResp.getBody().get("aiLockPermanent"));
+
+        locked.setActive(false);
+        when(restrictionService.unlockUser(userId, adminId)).thenReturn(Optional.of(locked));
+        var unlockResp = controller.unlockUserAi("ROLE_ADMIN", adminId, userId);
+        assertEquals(200, unlockResp.getStatusCode().value());
+        assertEquals(false, unlockResp.getBody().get("aiLocked"));
     }
 }

@@ -23,4 +23,8 @@ public class AdminUserRagUsageDto {
     private int totalTokensConsumed;
     private String bonusNote;
     private OffsetDateTime lastRequestedAt;
+    private boolean aiLocked;
+    private boolean aiLockPermanent;
+    private OffsetDateTime aiLockExpiresAt;
+    private String aiLockReason;
 }

@@ -7,6 +7,7 @@ import com.dts.dts_learning_intelligence.rag.dto.RagChatHistoryDto;
 import com.dts.dts_learning_intelligence.rag.service.RAGOrchestrationService;
 import com.dts.dts_learning_intelligence.rag.service.RagChatHistoryService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
+import com.dts.dts_learning_intelligence.rag.service.UserAiRestrictionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +39,9 @@ class RAGChatControllerTest {
     @Mock
     private RagChatHistoryService chatHistoryService;
 
+    @Mock
+    private UserAiRestrictionService restrictionService;
+
     private RAGProperties ragProperties;
     private RAGChatController controller;
 
@@ -45,7 +50,8 @@ class RAGChatControllerTest {
         ragProperties = new RAGProperties();
         ragProperties.getTokenLimits().setDailyMaxQueries(50);
         ragProperties.getTokenLimits().setRateLimitPerMinute(8);
-        controller = new RAGChatController(orchestrationService, quotaGuardService, chatHistoryService, ragProperties);
+        controller = new RAGChatController(
+                orchestrationService, quotaGuardService, chatHistoryService, restrictionService, ragProperties);
     }
 
     @Test

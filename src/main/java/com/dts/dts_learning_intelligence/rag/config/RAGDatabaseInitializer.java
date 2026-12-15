@@ -108,6 +108,14 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                         CREATE INDEX IF NOT EXISTS idx_rag_chat_history_user_time
                         ON rag_chat_history (user_id, created_at DESC);
                     END IF;
+                    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'user_ai_restriction') THEN
+                        CREATE INDEX IF NOT EXISTS idx_user_ai_restriction_active
+                        ON user_ai_restriction (active, expires_at);
+                    END IF;
+                    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'rag_evaluation_run') THEN
+                        CREATE INDEX IF NOT EXISTS idx_rag_eval_run_created
+                        ON rag_evaluation_run (created_at DESC);
+                    END IF;
                 END $$;
             """);
 

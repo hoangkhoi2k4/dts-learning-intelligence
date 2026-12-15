@@ -51,6 +51,10 @@ class QueryRewriteServiceTest {
 
         assertEquals("Xe máy vượt đèn đỏ bị phạt bao nhiêu tiền?", result);
         verify(geminiLLMClient).rewriteQuery(anyString(), anyString());
+
+        var withUsage = queryRewriteService.rewriteWithUsage("Còn xe máy thì sao?", history);
+        assertEquals(120, withUsage.totalTokens());
+        assertEquals(true, withUsage.rewritten());
     }
 
     @Test

@@ -31,7 +31,9 @@ spring:
 dts:
   practice:
     mock-enabled: true
-    base-url: http://localhost:8082 # URL nội bộ của service dts-practice
+    base-url: ${DTS_PRACTICE_BASE_URL:http://dts-practice-service:8087} # URL nội bộ của service dts-practice
+    internal-key: ${DTS_PRACTICE_INTERNAL_KEY:${EXAM_PROGRESS_INTERNAL_KEY:dts-internal-secret-progress-2024}}
+    jdbc-fallback-enabled: ${DTS_PRACTICE_JDBC_FALLBACK_ENABLED:false}
   kafka:
     enabled: ${DTS_KAFKA_ENABLED:true} # Mặc định bật để tự động nhận event từ topic
     topics:
@@ -70,4 +72,5 @@ dts:
     guardrail:
       enabled: ${RAG_GUARDRAIL_ENABLED:true}
       min-vector-similarity: ${RAG_GUARDRAIL_MIN_SIMILARITY:0.52}
+      whitelist-min-vector-similarity: ${RAG_GUARDRAIL_WHITELIST_MIN_SIMILARITY:0.40}
       save-blocked-history: ${RAG_GUARDRAIL_SAVE_BLOCKED_HISTORY:false}

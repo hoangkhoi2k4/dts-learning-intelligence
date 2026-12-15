@@ -47,5 +47,28 @@ class CitationValidatorServiceTest {
                 .build();
 
         assertFalse(validator.hasValidCitations("Bạn cần chú ý quan sát an toàn khi đi đường.", List.of(doc)));
+
+        String enriched = validator.appendSupplementalCitationsIfNeeded(
+                "Bạn cần chú ý quan sát an toàn khi đi đường.", List.of(doc));
+        assertTrue(enriched.contains("Căn cứ đối chiếu từ hệ thống"));
+        assertTrue(enriched.contains("36/2024/QH15"));
+    }
+
+    @Test
+    @DisplayName("Phát hiện số tiền phạt không xuất hiện trong nguồn truy xuất")
+    void flagsUnverifiedFineAmounts() {
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("168/2024/NĐ-CP")
+                .article("7")
+                .content("Phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng đối với hành vi đi ngược chiều.")
+                .build();
+
+        var okResult = validator.validate("Theo Điều 7 Nghị định 168/2024/NĐ-CP phạt 4 triệu đến 6 triệu đồng.", List.of(doc));
+        assertTrue(okResult.isFullyGrounded());
+
+        var mismatchResult = validator.validate("Theo Điều 7 Nghị định 168/2024/NĐ-CP phạt 50.000.000 đồng.", List.of(doc));
+        assertTrue(mismatchResult.hasValidCitations());
+        assertFalse(mismatchResult.unverifiedFines().isEmpty());
     }
 }

@@ -19,6 +19,7 @@ import java.util.UUID;
 public class RAGOrchestrationService {
 
     private final TokenQuotaGuardService quotaGuardService;
+    private final UserAiRestrictionService restrictionService;
     private final DTSContextAdapterService contextAdapterService;
     private final PracticeQuestionLookupService questionLookupService;
     private final HybridSearchService hybridSearchService;
@@ -31,6 +32,9 @@ public class RAGOrchestrationService {
     private final RAGProperties ragProperties;
 
     public RAGChatResponseDto processChat(UUID userId, RAGChatRequestDto request) {
+        // 0. Kiểm tra tài khoản có đang bị Admin khóa quyền dùng AI (tạm thời / vĩnh viễn) hay không
+        restrictionService.assertUserNotBlocked(userId);
+
         // 1. Chốt chặn Token: Tần suất (5 câu/phút) và Hạn ngạch ngày (30 câu/ngày)
         quotaGuardService.checkRateLimit(userId);
         quotaGuardService.validateDailyQuota(userId);
@@ -46,31 +50,48 @@ public class RAGOrchestrationService {
             }
         }
 
-        // 2.2 Viết lại câu hỏi độc lập nếu có conversationHistory (chỉ dùng nội bộ để search & trả lời, DB vẫn lưu câu hỏi gốc)
-        String workingQuery = queryRewriteService.rewriteIfNeeded(request.getMessage(), request.getConversationHistory());
+        boolean isFollowUpTurn = request.getConversationHistory() != null && !request.getConversationHistory().isEmpty();
 
-        // 2.5 Tầng 1 Guardrail: Chặn chủ động chào hỏi ngắn & câu hỏi ngoài phạm vi trước khi tạo embedding
-        TrafficDomainGuardService.GuardDecision preDecision = domainGuardService.inspectPreRetrieval(
-                workingQuery,
+        // 2.2 Tầng 1 Guardrail TRƯỚC QueryRewrite: chặn ngay Prompt Injection / Blacklist khỏi tốn GEMINI_REWRITE_API_KEY
+        TrafficDomainGuardService.GuardDecision rawPreDecision = domainGuardService.inspectPreRetrieval(
+                request.getMessage(),
                 request.getContextType(),
-                questionDetail
+                questionDetail,
+                isFollowUpTurn
         );
-        if (preDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
-            return buildGuardedResponse(userId, request, preDecision);
+        if (rawPreDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
+            return buildGuardedResponse(userId, request, rawPreDecision);
         }
 
-        // 3. Trích xuất ngữ cảnh học tập & từ khóa tìm kiếm
-        String contextSnippet = buildLearningContextSnippet(request, questionDetail);
+        // 2.3 Viết lại câu hỏi độc lập nếu có conversationHistory (chỉ dùng nội bộ để search & trả lời, DB vẫn lưu câu hỏi gốc)
+        QueryRewriteResult rewriteResult = queryRewriteService.rewriteWithUsage(request.getMessage(), request.getConversationHistory());
+        String workingQuery = rewriteResult.query() != null ? rewriteResult.query() : request.getMessage();
+
+        if (rewriteResult.rewritten()) {
+            TrafficDomainGuardService.GuardDecision rewrittenPreDecision = domainGuardService.inspectPreRetrieval(
+                    workingQuery,
+                    request.getContextType(),
+                    questionDetail,
+                    false
+            );
+            if (rewrittenPreDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
+                return buildGuardedResponse(userId, request, rewrittenPreDecision);
+            }
+        }
+
+        // 3. Trích xuất ngữ cảnh học tập & từ khóa tìm kiếm (truyền bankVersion động từ câu hỏi thực tế)
+        String bankVersion = questionDetail != null ? questionDetail.getBankVersion() : null;
+        String contextSnippet = buildLearningContextSnippet(request, questionDetail, bankVersion);
         String contextSearchKeywords = contextAdapterService.extractSearchKeywords(
                 request.getContextType(),
-                request.getContextRefId()
+                request.getContextRefId(),
+                bankVersion
         );
         String questionSearchKeywords = (questionDetail != null && questionDetail.getQuestionText() != null)
                 ? VietnameseQueryCleaner.clean(questionDetail.getQuestionText()).rawKeywords()
                 : "";
 
         // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (lượt đầu ưu tiên câu hỏi đề thi; lượt hỏi bồi ưu tiên workingQuery đã rewrite)
-        boolean isFollowUpTurn = request.getConversationHistory() != null && !request.getConversationHistory().isEmpty();
         String effectiveSearchQuery = buildEffectiveSearchQuery(
                 workingQuery,
                 questionSearchKeywords,
@@ -80,14 +101,14 @@ public class RAGOrchestrationService {
         log.info("RAG search query formulated: '{}' (followUp={}, from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
                 effectiveSearchQuery, isFollowUpTurn, request.getMessage(), workingQuery, questionSearchKeywords, contextSearchKeywords);
 
-        // 5. Tìm kiếm kết hợp Hybrid Search (Dual-Provider Vector Failover: HF BGE-M3 -> Gemini -> Multi-Tier FTS + RRF)
+        // 5. Tìm kiếm kết hợp Hybrid Search (Gemini 1024-dim Vector Search + Multi-Tier FTS + RRF)
         int topK = Math.max(1, ragProperties.getGemini().getRetrievalTopK());
         String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords, isFollowUpTurn);
         Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(semanticSearchQuery);
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
                 effectiveSearchQuery,
                 queryEmbedding.map(QueryEmbeddingResult::vectorLiteral).orElse(null),
-                queryEmbedding.map(QueryEmbeddingResult::provider).orElse(EmbeddingProvider.BGE_M3),
+                queryEmbedding.map(QueryEmbeddingResult::provider).orElse(EmbeddingProvider.GEMINI),
                 topK
         );
 
@@ -117,16 +138,24 @@ public class RAGOrchestrationService {
                 contextSnippet
         );
 
-        // 7. Hậu kiểm tra tính hợp lệ của trích dẫn nguồn
-        boolean hasValidCitations = citationValidatorService.hasValidCitations(genResult.getAnswerText(), retrievedDocs);
-        if (!hasValidCitations && !retrievedDocs.isEmpty() && !genResult.isFallback()) {
-            log.warn("LLM response for user {} lacked explicit source citations despite {} retrieved docs.",
+        // 7. Hậu kiểm tra tính hợp lệ của trích dẫn nguồn & tự bổ sung căn cứ đối chiếu nếu LLM bỏ sót
+        String finalAnswerText = genResult.getAnswerText();
+        CitationValidatorService.CitationValidationResult citationResult =
+                citationValidatorService.validate(finalAnswerText, retrievedDocs);
+        if (!citationResult.hasValidCitations() && !retrievedDocs.isEmpty() && !genResult.isFallback()) {
+            log.warn("LLM response for user {} lacked explicit source citations despite {} retrieved docs; appending supplemental references.",
                     userId, retrievedDocs.size());
+            finalAnswerText = citationValidatorService.appendSupplementalCitationsIfNeeded(finalAnswerText, retrievedDocs);
+        }
+        if (!citationResult.unverifiedFines().isEmpty() && !genResult.isFallback()) {
+            log.warn("LLM response for user {} mentioned fine amounts not found verbatim in retrieved sources: {}",
+                    userId, citationResult.unverifiedFines());
         }
 
-        // 8. Ghi nhận Token tiêu thụ thực tế vào DB (không trừ lượt khi fallback hoặc không tìm thấy tài liệu)
+        // 8. Ghi nhận Token tiêu thụ thực tế (gồm cả token của QueryRewrite) vào DB
+        int totalConsumedTokens = Math.max(0, genResult.getTotalTokens()) + Math.max(0, rewriteResult.totalTokens());
         if (!genResult.isFallback() && !retrievedDocs.isEmpty()) {
-            quotaGuardService.recordUsage(userId, genResult.getTotalTokens());
+            quotaGuardService.recordUsage(userId, totalConsumedTokens);
         } else {
             log.info("Skipping quota deduction for user {} (isFallback={}, retrievedDocs={})",
                     userId, genResult.isFallback(), retrievedDocs.size());
@@ -138,7 +167,7 @@ public class RAGOrchestrationService {
         UUID historyId = chatHistoryService.saveHistory(
                 userId,
                 request,
-                genResult.getAnswerText(),
+                finalAnswerText,
                 sources,
                 resolvedContextUsed,
                 genResult.isFallback()
@@ -147,7 +176,7 @@ public class RAGOrchestrationService {
 
         return RAGChatResponseDto.builder()
                 .historyId(historyId)
-                .answer(genResult.getAnswerText())
+                .answer(finalAnswerText)
                 .sources(sources)
                 .contextUsed(resolvedContextUsed)
                 .remainingDailyQueries(remainingQueries)
@@ -159,7 +188,7 @@ public class RAGOrchestrationService {
                 .build();
     }
 
-    private String buildLearningContextSnippet(RAGChatRequestDto request, QuestionDetailDto questionDetail) {
+    private String buildLearningContextSnippet(RAGChatRequestDto request, QuestionDetailDto questionDetail, String bankVersion) {
         if (questionDetail != null) {
             StringBuilder sb = new StringBuilder();
             sb.append(String.format("Học viên đang làm Câu hỏi lý thuyết số %d (Hạng %s)\n",
@@ -184,7 +213,8 @@ public class RAGOrchestrationService {
         return contextAdapterService.extractContextSnippet(
                 request.getContextType(),
                 request.getContextRefId(),
-                request.getLicenseClass()
+                request.getLicenseClass(),
+                bankVersion
         );
     }
 

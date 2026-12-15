@@ -110,32 +110,45 @@ public class TrafficDomainGuardService {
     private final RAGProperties ragProperties;
 
     /**
-     * Tầng 1: Kiểm tra nhanh trước khi tạo embedding và truy vấn DB.
+     * Tầng 1: Kiểm tra nhanh trước khi viết lại câu hỏi, tạo embedding và truy vấn DB.
      */
     public GuardDecision inspectPreRetrieval(String message, String contextType, QuestionDetailDto questionDetail) {
+        return inspectPreRetrieval(message, contextType, questionDetail, false);
+    }
+
+    /**
+     * Tầng 1 (hỗ trợ kiểm tra trước/sau QueryRewrite): vẫn chặn Prompt Injection kể cả trong ngữ cảnh THEORY_QUESTION.
+     */
+    public GuardDecision inspectPreRetrieval(
+            String message,
+            String contextType,
+            QuestionDetailDto questionDetail,
+            boolean hasConversationHistory
+    ) {
         if (!ragProperties.getGuardrail().isEnabled()) {
-            return GuardDecision.allow();
-        }
-        if ("THEORY_QUESTION".equalsIgnoreCase(contextType) && questionDetail != null) {
             return GuardDecision.allow();
         }
 
         String normalized = normalize(message);
-        if (normalized.isEmpty()) {
-            return GuardDecision.outOfScope(OUT_OF_SCOPE_RESPONSE, "empty_query");
-        }
-
         String padded = " " + normalized + " ";
 
-        // Chặn prompt injection ngay cả khi có nhắc từ khóa giao thông
-        if (containsAnyPhrase(padded, PROMPT_INJECTION_PHRASES)) {
+        // Chặn Prompt Injection ở mọi ngữ cảnh (kể cả THEORY_QUESTION hay câu hỏi có từ khóa giao thông)
+        if (!normalized.isEmpty() && containsAnyPhrase(padded, PROMPT_INJECTION_PHRASES)) {
             log.info("Guardrail Layer 1 blocked prompt injection attempt.");
             return GuardDecision.outOfScope(OUT_OF_SCOPE_RESPONSE, "prompt_injection");
         }
 
+        if ("THEORY_QUESTION".equalsIgnoreCase(contextType) && questionDetail != null) {
+            return GuardDecision.allow();
+        }
+
+        if (normalized.isEmpty()) {
+            return GuardDecision.outOfScope(OUT_OF_SCOPE_RESPONSE, "empty_query");
+        }
+
         boolean hasTrafficSignal = hasTrafficSignal(padded);
 
-        if (!hasTrafficSignal && normalized.length() <= 45 && isGreetingMessage(normalized, padded)) {
+        if (!hasConversationHistory && !hasTrafficSignal && normalized.length() <= 45 && isGreetingMessage(normalized, padded)) {
             return GuardDecision.greeting(GREETING_RESPONSE);
         }
 
@@ -162,9 +175,7 @@ public class TrafficDomainGuardService {
         }
 
         String padded = " " + normalize(message) + " ";
-        if (hasTrafficSignal(padded)) {
-            return true;
-        }
+        boolean hasTrafficSignal = hasTrafficSignal(padded);
 
         Double maxSimilarity = docs.stream()
                 .map(ScoredDocumentDto::getVectorSimilarity)
@@ -173,17 +184,19 @@ public class TrafficDomainGuardService {
                 .orElse(null);
 
         if (maxSimilarity != null) {
-            double threshold = ragProperties.getGuardrail().getMinVectorSimilarity();
+            double threshold = hasTrafficSignal
+                    ? ragProperties.getGuardrail().getWhitelistMinVectorSimilarity()
+                    : ragProperties.getGuardrail().getMinVectorSimilarity();
             boolean relevant = maxSimilarity >= threshold;
             if (!relevant) {
-                log.info("Guardrail Layer 2 blocked low-similarity query '{}' (maxSimilarity={} < threshold={})",
-                        message, String.format(Locale.ROOT, "%.3f", maxSimilarity), threshold);
+                log.info("Guardrail Layer 2 blocked low-similarity query '{}' (maxSimilarity={} < threshold={}, hasTrafficSignal={})",
+                        message, String.format(Locale.ROOT, "%.3f", maxSimilarity), threshold, hasTrafficSignal);
             }
             return relevant;
         }
 
-        // Trường hợp không có vector (fallback FTS thuần): chỉ cho qua nếu có từ khóa khớp ở keyword search
-        return docs.stream().anyMatch(doc -> doc.getKeywordRank() != null);
+        // Trường hợp không có vector (fallback FTS thuần hoặc mock): ưu tiên tín hiệu giao thông / khớp từ khóa
+        return hasTrafficSignal || docs.stream().anyMatch(doc -> doc.getKeywordRank() != null);
     }
 
     public boolean hasTrafficSignal(String paddedNormalizedMessage) {

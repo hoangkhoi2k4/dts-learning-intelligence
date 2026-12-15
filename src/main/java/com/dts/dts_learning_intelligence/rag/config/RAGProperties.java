@@ -68,6 +68,7 @@ public class RAGProperties {
     public static class GuardrailProperties {
         private boolean enabled = true;
         private double minVectorSimilarity = 0.52;
+        private double whitelistMinVectorSimilarity = 0.40;
         private boolean saveBlockedHistory = false;
     }
 }

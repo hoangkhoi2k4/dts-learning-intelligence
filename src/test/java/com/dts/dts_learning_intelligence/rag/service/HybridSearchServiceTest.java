@@ -65,7 +65,7 @@ class HybridSearchServiceTest {
         // Vector Search trả về: doc1 (rank 1), doc2 (rank 2)
         LegalKnowledgeChunkRepository.VectorSearchHit hit1 = mockHit(doc1, 0.89);
         LegalKnowledgeChunkRepository.VectorSearchHit hit2 = mockHit(doc2, 0.76);
-        when(repository.searchSimilarVectorsWithScore(anyString(), anyInt()))
+        when(repository.searchSimilarGeminiVectorsWithScore(anyString(), anyInt()))
                 .thenReturn(List.of(hit1, hit2));
 
         // Keyword Search trả về: doc1 (rank 1), doc3 (rank 2)
@@ -149,7 +149,38 @@ class HybridSearchServiceTest {
         assertEquals(1, results.get(0).getVectorRank());
         assertEquals(0.91, results.get(0).getVectorSimilarity());
         verify(repository).searchSimilarGeminiVectorsWithScore("[0.1, 0.2]", 15);
-        verify(repository, never()).searchSimilarVectorsWithScore(anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Bảo toàn đủ cả điều luật xe máy và ô tô khi câu hỏi so sánh nhiều nhóm phương tiện")
+    void preservesMultiVehicleDiversityWhenComparingVehicles() {
+        LegalKnowledgeChunk moto1 = LegalKnowledgeChunk.builder().id(UUID.randomUUID()).documentNumber("168/2024/NĐ-CP").article("7")
+                .content("Xử phạt xe mô tô, xe gắn máy đi ngược chiều phạt 4 đến 6 triệu đồng").build();
+        LegalKnowledgeChunk moto2 = LegalKnowledgeChunk.builder().id(UUID.randomUUID()).documentNumber("168/2024/NĐ-CP").article("7")
+                .content("Xử phạt xe mô tô, xe gắn máy đi ngược chiều gây tai nạn").build();
+        LegalKnowledgeChunk moto3 = LegalKnowledgeChunk.builder().id(UUID.randomUUID()).documentNumber("168/2024/NĐ-CP").article("7")
+                .content("Xe máy không đi bên phải chiều đi của mình").build();
+        LegalKnowledgeChunk car1 = LegalKnowledgeChunk.builder().id(UUID.randomUUID()).documentNumber("168/2024/NĐ-CP").article("6")
+                .content("Xử phạt người điều khiển xe ô tô đi ngược chiều phạt 18 đến 20 triệu đồng").build();
+
+        var hit1 = mockHit(moto1, 0.90);
+        var hit2 = mockHit(moto2, 0.88);
+        var hit3 = mockHit(moto3, 0.86);
+        var hit4 = mockHit(car1, 0.75);
+        when(repository.searchSimilarGeminiVectorsWithScore(anyString(), anyInt()))
+                .thenReturn(List.of(hit1, hit2, hit3, hit4));
+        when(repository.searchMultiTierKeywordMatches(anyString(), anyString(), anyInt()))
+                .thenReturn(List.of(moto1, moto2, moto3, car1));
+
+        List<ScoredDocumentDto> results = hybridSearchService.search(
+                "Khi đi vào làn ngược chiều, xe máy và ô tô bị phạt bao nhiêu?",
+                "[0.1, 0.2]",
+                3
+        );
+
+        assertTrue(results.size() >= 4);
+        assertTrue(results.stream().anyMatch(d -> "7".equals(d.getArticle())));
+        assertTrue(results.stream().anyMatch(d -> "6".equals(d.getArticle())));
     }
 
     private LegalKnowledgeChunkRepository.VectorSearchHit mockHit(LegalKnowledgeChunk chunk, double similarity) {

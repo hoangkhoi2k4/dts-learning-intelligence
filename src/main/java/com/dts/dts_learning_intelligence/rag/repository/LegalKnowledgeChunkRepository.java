@@ -30,18 +30,6 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
     @Query(value = """
             SELECT id, document_title AS documentTitle, document_number AS documentNumber,
                    chapter, article, clause, point, content, validity_status AS validityStatus,
-                   (1.0 - (embedding <=> cast(:queryVector as vector))) AS similarity
-            FROM legal_knowledge_chunk
-            WHERE validity_status = 'VALID'
-              AND embedding IS NOT NULL
-            ORDER BY embedding <=> cast(:queryVector as vector)
-            LIMIT :topK
-            """, nativeQuery = true)
-    List<VectorSearchHit> searchSimilarVectorsWithScore(@Param("queryVector") String queryVector, @Param("topK") int topK);
-
-    @Query(value = """
-            SELECT id, document_title AS documentTitle, document_number AS documentNumber,
-                   chapter, article, clause, point, content, validity_status AS validityStatus,
                    (1.0 - (embedding_gemini <=> cast(:queryVector as vector))) AS similarity
             FROM legal_knowledge_chunk
             WHERE validity_status = 'VALID'
@@ -50,16 +38,6 @@ public interface LegalKnowledgeChunkRepository extends JpaRepository<LegalKnowle
             LIMIT :topK
             """, nativeQuery = true)
     List<VectorSearchHit> searchSimilarGeminiVectorsWithScore(@Param("queryVector") String queryVector, @Param("topK") int topK);
-
-    @Query(value = """
-            SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, validity_status, created_at
-            FROM legal_knowledge_chunk
-            WHERE validity_status = 'VALID'
-              AND embedding IS NOT NULL
-            ORDER BY embedding <=> cast(:queryVector as vector)
-            LIMIT :topK
-            """, nativeQuery = true)
-    List<LegalKnowledgeChunk> searchSimilarVectors(@Param("queryVector") String queryVector, @Param("topK") int topK);
 
     @Query(value = """
             SELECT id, document_title, document_number, chapter, article, clause, point, content, metadata, validity_status, created_at

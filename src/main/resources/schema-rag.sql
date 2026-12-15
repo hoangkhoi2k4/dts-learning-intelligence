@@ -68,3 +68,39 @@ CREATE TABLE IF NOT EXISTS rag_chat_history (
 );
 CREATE INDEX IF NOT EXISTS idx_rag_chat_history_user_time
     ON rag_chat_history (user_id, created_at DESC);
+
+-- 5. Bảng quản lý khóa quyền sử dụng AI của học viên
+CREATE TABLE IF NOT EXISTS user_ai_restriction (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    restriction_type VARCHAR(20) NOT NULL,
+    reason VARCHAR(500),
+    locked_by UUID,
+    locked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ,
+    unlocked_at TIMESTAMPTZ,
+    unlocked_by UUID,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT uk_user_ai_restriction_user UNIQUE(user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_ai_restriction_active
+    ON user_ai_restriction (active, expires_at);
+
+-- 6. Bảng lưu lịch sử chạy đánh giá tự động hệ thống RAG
+CREATE TABLE IF NOT EXISTS rag_evaluation_run (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    mode VARCHAR(30) NOT NULL,
+    total_cases INT NOT NULL,
+    passed_cases INT NOT NULL,
+    hit_rate_at_k DOUBLE PRECISION NOT NULL,
+    mean_reciprocal_rank DOUBLE PRECISION NOT NULL,
+    guardrail_accuracy DOUBLE PRECISION NOT NULL,
+    citation_valid_rate DOUBLE PRECISION,
+    fallback_rate DOUBLE PRECISION,
+    avg_latency_ms BIGINT NOT NULL,
+    details_json JSONB,
+    triggered_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_rag_eval_run_created
+    ON rag_evaluation_run (created_at DESC);
