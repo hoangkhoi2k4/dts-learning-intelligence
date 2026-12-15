@@ -153,8 +153,8 @@ class RagAdminKnowledgeServiceTest {
     }
 
     @Test
-    @DisplayName("deleteChunk chỉ cho xóa chunk EXPIRED và chặn chunk VALID")
-    void deleteChunkRequiresExpiredStatus() {
+    @DisplayName("deleteChunk xóa được cả chunk VALID lẫn EXPIRED và báo lỗi nếu không tồn tại")
+    void deleteChunkDeletesAnyExistingStatus() {
         UUID validId = UUID.randomUUID();
         LegalKnowledgeChunk validChunk = LegalKnowledgeChunk.builder()
                 .id(validId)
@@ -163,8 +163,8 @@ class RagAdminKnowledgeServiceTest {
                 .validityStatus("VALID")
                 .build();
         when(chunkRepository.findById(validId)).thenReturn(Optional.of(validChunk));
-        assertThrows(IllegalStateException.class, () -> service.deleteChunk(validId));
-        verify(chunkRepository, never()).delete(any());
+        service.deleteChunk(validId);
+        verify(chunkRepository).delete(validChunk);
 
         UUID expiredId = UUID.randomUUID();
         LegalKnowledgeChunk expiredChunk = LegalKnowledgeChunk.builder()
@@ -176,5 +176,9 @@ class RagAdminKnowledgeServiceTest {
         when(chunkRepository.findById(expiredId)).thenReturn(Optional.of(expiredChunk));
         service.deleteChunk(expiredId);
         verify(chunkRepository).delete(expiredChunk);
+
+        UUID missingId = UUID.randomUUID();
+        when(chunkRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> service.deleteChunk(missingId));
     }
 }

@@ -4,7 +4,6 @@ import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.*;
 import com.dts.dts_learning_intelligence.rag.entity.UserAiRestriction;
 import com.dts.dts_learning_intelligence.rag.service.RagAdminKnowledgeService;
-import com.dts.dts_learning_intelligence.rag.service.RagEvaluationService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
 import com.dts.dts_learning_intelligence.rag.service.UserAiRestrictionService;
 import jakarta.validation.Valid;
@@ -26,7 +25,6 @@ public class RAGAdminController {
     private final TokenQuotaGuardService quotaGuardService;
     private final UserAiRestrictionService restrictionService;
     private final RagAdminKnowledgeService knowledgeService;
-    private final RagEvaluationService evaluationService;
     private final RAGProperties ragProperties;
 
     @GetMapping("/users-usage")
@@ -195,23 +193,6 @@ public class RAGAdminController {
                 "validityStatus", request.getValidityStatus().trim().toUpperCase(Locale.ROOT),
                 "updatedCount", affected
         ));
-    }
-
-    @PostMapping("/evaluation/run")
-    public ResponseEntity<RagEvaluationService.EvalRunSummaryDto> runEvaluation(
-            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,
-            @RequestHeader(value = "X-User-Id", required = false) UUID adminId,
-            @RequestParam(defaultValue = "RETRIEVAL_ONLY") String mode,
-            @RequestParam(required = false) Integer maxCases) {
-        assertAdminRole(rolesHeader);
-        return ResponseEntity.ok(evaluationService.runEvaluation(adminId, mode, maxCases));
-    }
-
-    @GetMapping("/evaluation/runs")
-    public ResponseEntity<List<RagEvaluationService.EvalRunSummaryDto>> listEvaluationRuns(
-            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader) {
-        assertAdminRole(rolesHeader);
-        return ResponseEntity.ok(evaluationService.listHistory());
     }
 
     private AdminUserRagUsageDto applyRestriction(AdminUserRagUsageDto dto, UserAiRestriction restriction) {

@@ -8,7 +8,6 @@ import com.dts.dts_learning_intelligence.rag.dto.GrantBonusQueriesRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.LockUserAiRequestDto;
 import com.dts.dts_learning_intelligence.rag.entity.UserAiRestriction;
 import com.dts.dts_learning_intelligence.rag.service.RagAdminKnowledgeService;
-import com.dts.dts_learning_intelligence.rag.service.RagEvaluationService;
 import com.dts.dts_learning_intelligence.rag.service.TokenQuotaGuardService;
 import com.dts.dts_learning_intelligence.rag.service.UserAiRestrictionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,8 +38,6 @@ class RAGAdminControllerTest {
     private UserAiRestrictionService restrictionService;
     @Mock
     private RagAdminKnowledgeService knowledgeService;
-    @Mock
-    private RagEvaluationService evaluationService;
 
     private RAGProperties ragProperties;
     private RAGAdminController controller;
@@ -49,7 +46,7 @@ class RAGAdminControllerTest {
     void setUp() {
         ragProperties = new RAGProperties();
         controller = new RAGAdminController(
-                quotaGuardService, restrictionService, knowledgeService, evaluationService, ragProperties);
+                quotaGuardService, restrictionService, knowledgeService, ragProperties);
     }
 
     @Test

@@ -112,10 +112,6 @@ public class RAGDatabaseInitializer implements CommandLineRunner {
                         CREATE INDEX IF NOT EXISTS idx_user_ai_restriction_active
                         ON user_ai_restriction (active, expires_at);
                     END IF;
-                    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'rag_evaluation_run') THEN
-                        CREATE INDEX IF NOT EXISTS idx_rag_eval_run_created
-                        ON rag_evaluation_run (created_at DESC);
-                    END IF;
                 END $$;
             """);
 

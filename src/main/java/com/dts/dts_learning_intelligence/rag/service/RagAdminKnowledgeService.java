@@ -271,9 +271,6 @@ public class RagAdminKnowledgeService {
     public void deleteChunk(UUID chunkId) {
         LegalKnowledgeChunk chunk = chunkRepository.findById(chunkId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy chunk tri thức #" + chunkId));
-        if (!"EXPIRED".equalsIgnoreCase(chunk.getValidityStatus())) {
-            throw new IllegalStateException("Vui lòng đánh dấu EXPIRED trước khi xóa đoạn tri thức.");
-        }
         chunkRepository.delete(chunk);
     }
 
