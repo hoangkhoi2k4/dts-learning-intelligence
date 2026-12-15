@@ -132,10 +132,11 @@ public class RAGAdminController {
             @RequestParam(required = false) String documentNumber,
             @RequestParam(required = false) String validityStatus,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Boolean missingEmbedding,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         assertAdminRole(rolesHeader);
-        return ResponseEntity.ok(knowledgeService.searchChunks(documentNumber, validityStatus, q, page, size));
+        return ResponseEntity.ok(knowledgeService.searchChunks(documentNumber, validityStatus, q, missingEmbedding, page, size));
     }
 
     @PostMapping("/knowledge/chunks")
@@ -144,6 +145,33 @@ public class RAGAdminController {
             @Valid @RequestBody CreateKnowledgeChunkRequestDto request) {
         assertAdminRole(rolesHeader);
         return ResponseEntity.status(HttpStatus.CREATED).body(knowledgeService.createChunk(request));
+    }
+
+    @PostMapping("/knowledge/chunks/{chunkId}/embed")
+    public ResponseEntity<AdminKnowledgeChunkDto> reembedKnowledgeChunk(
+            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,
+            @PathVariable UUID chunkId) {
+        assertAdminRole(rolesHeader);
+        return ResponseEntity.ok(knowledgeService.reembedChunk(chunkId));
+    }
+
+    @PostMapping("/knowledge/chunks/backfill-embeddings")
+    public ResponseEntity<BackfillEmbeddingResultDto> backfillMissingEmbeddings(
+            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,
+            @RequestParam(required = false) String documentNumber,
+            @RequestParam(defaultValue = "true") boolean onlyValid,
+            @RequestParam(defaultValue = "25") int limit) {
+        assertAdminRole(rolesHeader);
+        return ResponseEntity.ok(knowledgeService.backfillMissingEmbeddings(documentNumber, onlyValid, limit));
+    }
+
+    @DeleteMapping("/knowledge/chunks/{chunkId}")
+    public ResponseEntity<Void> deleteKnowledgeChunk(
+            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,
+            @PathVariable UUID chunkId) {
+        assertAdminRole(rolesHeader);
+        knowledgeService.deleteChunk(chunkId);
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/knowledge/chunks/{chunkId}/status")

@@ -1,6 +1,7 @@
 package com.dts.dts_learning_intelligence.rag.service;
 
 import com.dts.dts_learning_intelligence.rag.dto.AdminKnowledgeChunkDto;
+import com.dts.dts_learning_intelligence.rag.dto.BackfillEmbeddingResultDto;
 import com.dts.dts_learning_intelligence.rag.dto.CreateKnowledgeChunkRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.LegalDocumentSummaryDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
@@ -50,6 +51,17 @@ public class RagAdminKnowledgeService {
     }
 
     public Map<String, Object> searchChunks(String documentNumber, String validityStatus, String keyword, int page, int size) {
+        return searchChunks(documentNumber, validityStatus, keyword, null, page, size);
+    }
+
+    public Map<String, Object> searchChunks(
+            String documentNumber,
+            String validityStatus,
+            String keyword,
+            Boolean missingEmbedding,
+            int page,
+            int size
+    ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(100, Math.max(1, size));
         int offset = safePage * safeSize;
@@ -64,6 +76,11 @@ public class RagAdminKnowledgeService {
         if (validityStatus != null && !validityStatus.isBlank()) {
             where.append(" AND validity_status = ? ");
             params.add(validityStatus.trim().toUpperCase(Locale.ROOT));
+        }
+        if (Boolean.TRUE.equals(missingEmbedding)) {
+            where.append(" AND embedding_gemini IS NULL ");
+        } else if (Boolean.FALSE.equals(missingEmbedding)) {
+            where.append(" AND embedding_gemini IS NOT NULL ");
         }
         if (keyword != null && !keyword.isBlank()) {
             String likePattern = "%" + keyword.trim() + "%";
@@ -117,7 +134,8 @@ public class RagAdminKnowledgeService {
                 ? request.getValidityStatus().trim().toUpperCase(Locale.ROOT)
                 : "VALID";
 
-        LegalKnowledgeChunk saved = chunkRepository.save(LegalKnowledgeChunk.builder()
+        // saveAndFlush() bắt buộc Hibernate INSERT xuống DB trước khi JdbcTemplate chạy UPDATE content_tsv/embedding_gemini
+        LegalKnowledgeChunk saved = chunkRepository.saveAndFlush(LegalKnowledgeChunk.builder()
                 .documentTitle(request.getDocumentTitle().trim())
                 .documentNumber(request.getDocumentNumber().trim())
                 .chapter(trimOrNull(request.getChapter()))
@@ -128,37 +146,97 @@ public class RagAdminKnowledgeService {
                 .validityStatus(resolvedStatus)
                 .build());
 
-        jdbcTemplate.update(
-                "UPDATE legal_knowledge_chunk SET content_tsv = to_tsvector('simple', content) WHERE id = ?",
-                saved.getId()
-        );
+        return applyContentTsvAndEmbedding(saved);
+    }
 
-        Optional<String> vectorOpt = geminiEmbeddingClient.embed(saved.getContent());
-        boolean hasEmbedding = false;
-        if (vectorOpt.isPresent()) {
-            try {
-                jdbcTemplate.update(
-                        "UPDATE legal_knowledge_chunk SET embedding_gemini = cast(? as vector) WHERE id = ?",
-                        vectorOpt.get(), saved.getId()
-                );
-                hasEmbedding = true;
-            } catch (Exception ex) {
-                log.warn("Không thể lưu vector embedding_gemini cho chunk mới {}: {}", saved.getId(), ex.getMessage());
+    @Transactional
+    public AdminKnowledgeChunkDto reembedChunk(UUID chunkId) {
+        LegalKnowledgeChunk chunk = chunkRepository.findById(chunkId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy chunk tri thức #" + chunkId));
+        return applyContentTsvAndEmbedding(chunk);
+    }
+
+    public BackfillEmbeddingResultDto backfillMissingEmbeddings(String documentNumber, boolean onlyValid, int limit) {
+        int safeLimit = Math.min(100, Math.max(1, limit));
+
+        StringBuilder filterSql = new StringBuilder(" WHERE embedding_gemini IS NULL ");
+        List<Object> params = new ArrayList<>();
+        if (documentNumber != null && !documentNumber.isBlank()) {
+            filterSql.append(" AND document_number = ? ");
+            params.add(documentNumber.trim());
+        }
+        if (onlyValid) {
+            filterSql.append(" AND validity_status = 'VALID' ");
+        }
+
+        List<Object> fetchParams = new ArrayList<>(params);
+        fetchParams.add(safeLimit);
+
+        String selectSql = "SELECT id, document_title, content FROM legal_knowledge_chunk "
+                + filterSql
+                + " ORDER BY created_at DESC, id ASC LIMIT ? ";
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(selectSql, fetchParams.toArray());
+
+        int processed = 0;
+        int succeeded = 0;
+        int failed = 0;
+        String lastError = null;
+
+        for (Map<String, Object> row : rows) {
+            UUID id = parseUuid(row.get("id"));
+            String title = row.get("document_title") != null ? row.get("document_title").toString() : "";
+            String content = row.get("content") != null ? row.get("content").toString() : "";
+
+            processed++;
+            jdbcTemplate.update(
+                    "UPDATE legal_knowledge_chunk SET content_tsv = to_tsvector('simple', content) WHERE id = ?",
+                    id
+            );
+
+            GeminiEmbeddingClient.EmbeddingAttemptResult attempt =
+                    geminiEmbeddingClient.embedDocumentWithDiagnostics(content, title);
+
+            if (attempt.isSuccess()) {
+                try {
+                    int updated = jdbcTemplate.update(
+                            "UPDATE legal_knowledge_chunk SET embedding_gemini = cast(? as vector) WHERE id = ?",
+                            attempt.vectorLiteral().get(),
+                            id
+                    );
+                    if (updated > 0) {
+                        succeeded++;
+                    } else {
+                        failed++;
+                        lastError = "Không tìm thấy bản ghi #" + id + " trong CSDL khi cập nhật vector.";
+                    }
+                } catch (Exception ex) {
+                    failed++;
+                    lastError = "Lỗi ghi vector vào PostgreSQL: " + ex.getMessage();
+                    log.warn("Không thể lưu vector backfill cho chunk {}: {}", id, ex.getMessage());
+                }
+            } else {
+                failed++;
+                lastError = attempt.errorMessage();
+                if (attempt.quotaOrAuthError()) {
+                    // Dừng sớm nếu key thiếu, không hợp lệ hoặc hết quota để tránh spam API lỗi lặp lại
+                    break;
+                }
             }
         }
 
-        return AdminKnowledgeChunkDto.builder()
-                .id(saved.getId())
-                .documentTitle(saved.getDocumentTitle())
-                .documentNumber(saved.getDocumentNumber())
-                .chapter(saved.getChapter())
-                .article(saved.getArticle())
-                .clause(saved.getClause())
-                .point(saved.getPoint())
-                .content(saved.getContent())
-                .validityStatus(saved.getValidityStatus())
-                .hasGeminiEmbedding(hasEmbedding)
-                .createdAt(saved.getCreatedAt())
+        Long remaining = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM legal_knowledge_chunk " + filterSql,
+                Long.class,
+                params.toArray()
+        );
+
+        return BackfillEmbeddingResultDto.builder()
+                .processed(processed)
+                .succeeded(succeeded)
+                .failed(failed)
+                .remainingMissing(remaining != null ? remaining : 0L)
+                .lastError(lastError)
                 .build();
     }
 
@@ -167,26 +245,14 @@ public class RagAdminKnowledgeService {
         LegalKnowledgeChunk chunk = chunkRepository.findById(chunkId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy chunk tri thức #" + chunkId));
         chunk.setValidityStatus(validityStatus.trim().toUpperCase(Locale.ROOT));
-        LegalKnowledgeChunk saved = chunkRepository.save(chunk);
+        LegalKnowledgeChunk saved = chunkRepository.saveAndFlush(chunk);
 
         Boolean hasEmbedding = jdbcTemplate.queryForObject(
                 "SELECT (embedding_gemini IS NOT NULL) FROM legal_knowledge_chunk WHERE id = ?",
                 Boolean.class,
                 saved.getId()
         );
-        return AdminKnowledgeChunkDto.builder()
-                .id(saved.getId())
-                .documentTitle(saved.getDocumentTitle())
-                .documentNumber(saved.getDocumentNumber())
-                .chapter(saved.getChapter())
-                .article(saved.getArticle())
-                .clause(saved.getClause())
-                .point(saved.getPoint())
-                .content(saved.getContent())
-                .validityStatus(saved.getValidityStatus())
-                .hasGeminiEmbedding(Boolean.TRUE.equals(hasEmbedding))
-                .createdAt(saved.getCreatedAt())
-                .build();
+        return toDto(saved, Boolean.TRUE.equals(hasEmbedding), null);
     }
 
     @Transactional
@@ -199,6 +265,84 @@ public class RagAdminKnowledgeService {
                 validityStatus.trim().toUpperCase(Locale.ROOT),
                 documentNumber.trim()
         );
+    }
+
+    @Transactional
+    public void deleteChunk(UUID chunkId) {
+        LegalKnowledgeChunk chunk = chunkRepository.findById(chunkId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy chunk tri thức #" + chunkId));
+        if (!"EXPIRED".equalsIgnoreCase(chunk.getValidityStatus())) {
+            throw new IllegalStateException("Vui lòng đánh dấu EXPIRED trước khi xóa đoạn tri thức.");
+        }
+        chunkRepository.delete(chunk);
+    }
+
+    private AdminKnowledgeChunkDto applyContentTsvAndEmbedding(LegalKnowledgeChunk chunk) {
+        int tsvUpdated = jdbcTemplate.update(
+                "UPDATE legal_knowledge_chunk SET content_tsv = to_tsvector('simple', content) WHERE id = ?",
+                chunk.getId()
+        );
+        if (tsvUpdated == 0) {
+            log.warn("Không cập nhật được content_tsv cho chunk {} (0 rows affected).", chunk.getId());
+        }
+
+        GeminiEmbeddingClient.EmbeddingAttemptResult attempt =
+                geminiEmbeddingClient.embedDocumentWithDiagnostics(chunk.getContent(), chunk.getDocumentTitle());
+
+        boolean hasEmbedding = false;
+        String embeddingError = null;
+        if (attempt.isSuccess()) {
+            try {
+                int vecUpdated = jdbcTemplate.update(
+                        "UPDATE legal_knowledge_chunk SET embedding_gemini = cast(? as vector) WHERE id = ?",
+                        attempt.vectorLiteral().get(),
+                        chunk.getId()
+                );
+                if (vecUpdated > 0) {
+                    hasEmbedding = true;
+                } else {
+                    embeddingError = "Bản ghi vừa lưu chưa xuất hiện khi cập nhật embedding_gemini (0 rows affected).";
+                    log.warn("Cập nhật embedding_gemini cho chunk {} ảnh hưởng 0 dòng.", chunk.getId());
+                }
+            } catch (Exception ex) {
+                embeddingError = "Lỗi lưu vector vào PostgreSQL: " + ex.getMessage();
+                log.warn("Không thể lưu vector embedding_gemini cho chunk {}: {}", chunk.getId(), ex.getMessage());
+            }
+        } else {
+            embeddingError = attempt.errorMessage();
+            Boolean alreadyHas = jdbcTemplate.queryForObject(
+                    "SELECT (embedding_gemini IS NOT NULL) FROM legal_knowledge_chunk WHERE id = ?",
+                    Boolean.class,
+                    chunk.getId()
+            );
+            hasEmbedding = Boolean.TRUE.equals(alreadyHas);
+        }
+
+        return toDto(chunk, hasEmbedding, embeddingError);
+    }
+
+    private AdminKnowledgeChunkDto toDto(LegalKnowledgeChunk chunk, boolean hasEmbedding, String embeddingError) {
+        return AdminKnowledgeChunkDto.builder()
+                .id(chunk.getId())
+                .documentTitle(chunk.getDocumentTitle())
+                .documentNumber(chunk.getDocumentNumber())
+                .chapter(chunk.getChapter())
+                .article(chunk.getArticle())
+                .clause(chunk.getClause())
+                .point(chunk.getPoint())
+                .content(chunk.getContent())
+                .validityStatus(chunk.getValidityStatus())
+                .hasGeminiEmbedding(hasEmbedding)
+                .embeddingError(embeddingError)
+                .createdAt(chunk.getCreatedAt())
+                .build();
+    }
+
+    private UUID parseUuid(Object raw) {
+        if (raw instanceof UUID uuid) {
+            return uuid;
+        }
+        return UUID.fromString(String.valueOf(raw));
     }
 
     private String trimOrNull(String val) {

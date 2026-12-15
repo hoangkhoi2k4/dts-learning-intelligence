@@ -1,7 +1,9 @@
 package com.dts.dts_learning_intelligence.rag.controller;
 
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
+import com.dts.dts_learning_intelligence.rag.dto.AdminKnowledgeChunkDto;
 import com.dts.dts_learning_intelligence.rag.dto.AdminUserRagUsageDto;
+import com.dts.dts_learning_intelligence.rag.dto.BackfillEmbeddingResultDto;
 import com.dts.dts_learning_intelligence.rag.dto.GrantBonusQueriesRequestDto;
 import com.dts.dts_learning_intelligence.rag.dto.LockUserAiRequestDto;
 import com.dts.dts_learning_intelligence.rag.entity.UserAiRestriction;
@@ -25,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -123,5 +126,36 @@ class RAGAdminControllerTest {
         var unlockResp = controller.unlockUserAi("ROLE_ADMIN", adminId, userId);
         assertEquals(200, unlockResp.getStatusCode().value());
         assertEquals(false, unlockResp.getBody().get("aiLocked"));
+    }
+
+    @Test
+    @DisplayName("ROLE_ADMIN tạo lại vector, chạy backfill và xóa chunk EXPIRED thành công")
+    void allowsAdminToRepairVectorsAndDeleteExpiredChunk() {
+        UUID chunkId = UUID.randomUUID();
+        AdminKnowledgeChunkDto dto = AdminKnowledgeChunkDto.builder()
+                .id(chunkId)
+                .documentNumber("168/2024/NĐ-CP")
+                .hasGeminiEmbedding(true)
+                .validityStatus("EXPIRED")
+                .build();
+        when(knowledgeService.reembedChunk(chunkId)).thenReturn(dto);
+        var reembedResp = controller.reembedKnowledgeChunk("ROLE_ADMIN", chunkId);
+        assertEquals(200, reembedResp.getStatusCode().value());
+        assertTrue(reembedResp.getBody().isHasGeminiEmbedding());
+
+        BackfillEmbeddingResultDto backfillDto = BackfillEmbeddingResultDto.builder()
+                .processed(2)
+                .succeeded(2)
+                .failed(0)
+                .remainingMissing(0)
+                .build();
+        when(knowledgeService.backfillMissingEmbeddings("168/2024/NĐ-CP", false, 25)).thenReturn(backfillDto);
+        var backfillResp = controller.backfillMissingEmbeddings("ROLE_ADMIN", "168/2024/NĐ-CP", false, 25);
+        assertEquals(200, backfillResp.getStatusCode().value());
+        assertEquals(2, backfillResp.getBody().getSucceeded());
+
+        var deleteResp = controller.deleteKnowledgeChunk("ROLE_ADMIN", chunkId);
+        assertEquals(204, deleteResp.getStatusCode().value());
+        verify(knowledgeService).deleteChunk(chunkId);
     }
 }

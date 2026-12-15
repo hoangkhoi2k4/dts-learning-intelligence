@@ -57,6 +57,7 @@ dts:
       embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
       embedding-dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:1024}
       embedding-timeout-ms: ${GEMINI_EMBEDDING_TIMEOUT_MS:2500}
+      admin-embedding-timeout-ms: ${GEMINI_ADMIN_EMBEDDING_TIMEOUT_MS:8000}
     groq:
       api-key: ${GROQ_API_KEY:}
       base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}

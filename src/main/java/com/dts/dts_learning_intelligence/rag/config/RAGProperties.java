@@ -41,6 +41,7 @@ public class RAGProperties {
         private String embeddingModel = "gemini-embedding-001";
         private int embeddingDimensions = 1024;
         private int embeddingTimeoutMs = 2500;
+        private int adminEmbeddingTimeoutMs = 8000;
     }
 
     @Getter

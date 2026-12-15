@@ -21,5 +21,6 @@ public class AdminKnowledgeChunkDto {
     private String content;
     private String validityStatus;
     private boolean hasGeminiEmbedding;
+    private String embeddingError;
     private OffsetDateTime createdAt;
 }
