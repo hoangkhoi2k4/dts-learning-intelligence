@@ -3,6 +3,8 @@ package com.dts.dts_learning_intelligence.rag.service;
 import com.dts.dts_learning_intelligence.rag.dto.AdminKnowledgeChunkDto;
 import com.dts.dts_learning_intelligence.rag.dto.BackfillEmbeddingResultDto;
 import com.dts.dts_learning_intelligence.rag.dto.CreateKnowledgeChunkRequestDto;
+import com.dts.dts_learning_intelligence.rag.dto.ImportKnowledgeRequestDto;
+import com.dts.dts_learning_intelligence.rag.dto.ImportKnowledgeResultDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
 import com.dts.dts_learning_intelligence.rag.repository.LegalKnowledgeChunkRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -180,5 +182,50 @@ class RagAdminKnowledgeServiceTest {
         UUID missingId = UUID.randomUUID();
         when(chunkRepository.findById(missingId)).thenReturn(Optional.empty());
         assertThrows(IllegalArgumentException.class, () -> service.deleteChunk(missingId));
+    }
+
+    @Test
+    @DisplayName("importChunks bỏ qua đoạn trùng và gọi batchEmbedContents cho đoạn mới")
+    void importChunksSkipsDuplicatesAndEmbedsNewBatch() {
+        UUID id1 = UUID.randomUUID();
+        when(jdbcTemplate.queryForObject(contains("COALESCE(article, '')"), eq(Long.class), any(), any(), any()))
+                .thenReturn(0L, 1L);
+        when(chunkRepository.saveAndFlush(any(LegalKnowledgeChunk.class))).thenAnswer(inv -> {
+            LegalKnowledgeChunk c = inv.getArgument(0);
+            c.setId(id1);
+            return c;
+        });
+        when(jdbcTemplate.update(contains("content_tsv"), eq(id1))).thenReturn(1);
+        when(geminiEmbeddingClient.embedDocumentsBatchWithDiagnostics(anyList()))
+                .thenReturn(new GeminiEmbeddingClient.BatchEmbeddingResult(
+                        List.of(Optional.of("[0.1,0.2]")), null, false
+                ));
+        when(jdbcTemplate.update(contains("embedding_gemini"), eq("[0.1,0.2]"), eq(id1))).thenReturn(1);
+
+        ImportKnowledgeRequestDto req = ImportKnowledgeRequestDto.builder()
+                .skipDuplicates(true)
+                .items(List.of(
+                        CreateKnowledgeChunkRequestDto.builder()
+                                .documentNumber("QCVN 41:2024/BGTVT (Biển báo)")
+                                .documentTitle("Danh mục biển báo")
+                                .article("P.101")
+                                .content("Biển báo P.101 Đường cấm hai chiều")
+                                .build(),
+                        CreateKnowledgeChunkRequestDto.builder()
+                                .documentNumber("QCVN 41:2024/BGTVT (Biển báo)")
+                                .documentTitle("Danh mục biển báo")
+                                .article("P.102")
+                                .content("Biển báo P.102 Cấm đi ngược chiều")
+                                .build()
+                ))
+                .build();
+
+        ImportKnowledgeResultDto result = service.importChunks(req);
+
+        assertEquals(2, result.getTotalSubmitted());
+        assertEquals(1, result.getInserted());
+        assertEquals(1, result.getSkippedDuplicates());
+        assertEquals(1, result.getEmbedded());
+        assertEquals(0, result.getFailedEmbeddings());
     }
 }

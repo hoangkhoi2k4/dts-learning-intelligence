@@ -125,6 +125,16 @@ public class TrafficDomainGuardService {
             QuestionDetailDto questionDetail,
             boolean hasConversationHistory
     ) {
+        return inspectPreRetrieval(message, contextType, questionDetail, hasConversationHistory, false);
+    }
+
+    public GuardDecision inspectPreRetrieval(
+            String message,
+            String contextType,
+            QuestionDetailDto questionDetail,
+            boolean hasConversationHistory,
+            boolean hasAttachedImage
+    ) {
         if (!ragProperties.getGuardrail().isEnabled()) {
             return GuardDecision.allow();
         }
@@ -143,12 +153,14 @@ public class TrafficDomainGuardService {
         }
 
         if (normalized.isEmpty()) {
-            return GuardDecision.outOfScope(OUT_OF_SCOPE_RESPONSE, "empty_query");
+            return hasAttachedImage
+                    ? GuardDecision.allow()
+                    : GuardDecision.outOfScope(OUT_OF_SCOPE_RESPONSE, "empty_query");
         }
 
         boolean hasTrafficSignal = hasTrafficSignal(padded);
 
-        if (!hasConversationHistory && !hasTrafficSignal && normalized.length() <= 45 && isGreetingMessage(normalized, padded)) {
+        if (!hasAttachedImage && !hasConversationHistory && !hasTrafficSignal && normalized.length() <= 45 && isGreetingMessage(normalized, padded)) {
             return GuardDecision.greeting(GREETING_RESPONSE);
         }
 

@@ -117,4 +117,38 @@ class GeminiEmbeddingClientTest {
         assertNotNull(result.errorMessage());
         assertTrue(result.errorMessage().contains("GEMINI_EMBEDDING_API_KEY"));
     }
+
+    @Test
+    @DisplayName("embedDocumentsBatchWithDiagnostics gọi batchEmbedContents và parse đúng danh sách vector")
+    void embedDocumentsBatchParsesAllVectors() {
+        properties.getGemini().setEmbeddingDimensions(3);
+        properties.getGemini().setEmbeddingApiKey("embed-key");
+
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://generativelanguage.googleapis.com/v1beta");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        GeminiEmbeddingClient mockClient = new GeminiEmbeddingClient(properties, new ObjectMapper(), builder.build());
+
+        server.expect(requestTo(containsString("/models/gemini-embedding-001:batchEmbedContents")))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("x-goog-api-key", "embed-key"))
+                .andExpect(jsonPath("$.requests.length()").value(2))
+                .andExpect(jsonPath("$.requests[0].taskType").value("RETRIEVAL_DOCUMENT"))
+                .andRespond(withSuccess(
+                        "{\"embeddings\":[{\"values\":[0.1,0.2,0.3]},{\"values\":[0.4,0.5,0.6]}]}",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        GeminiEmbeddingClient.BatchEmbeddingResult result = mockClient.embedDocumentsBatchWithDiagnostics(
+                java.util.List.of(
+                        new GeminiEmbeddingClient.BatchDocumentInput("Biển P.101", "Danh mục biển báo"),
+                        new GeminiEmbeddingClient.BatchDocumentInput("Biển P.102", "Danh mục biển báo")
+                )
+        );
+
+        server.verify();
+        assertNull(result.errorMessage());
+        assertEquals(2, result.vectors().size());
+        assertEquals(Optional.of("[0.1,0.2,0.3]"), result.vectors().get(0));
+        assertEquals(Optional.of("[0.4,0.5,0.6]"), result.vectors().get(1));
+    }
 }

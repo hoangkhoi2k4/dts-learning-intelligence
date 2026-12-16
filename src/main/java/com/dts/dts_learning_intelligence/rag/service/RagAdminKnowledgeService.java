@@ -3,6 +3,8 @@ package com.dts.dts_learning_intelligence.rag.service;
 import com.dts.dts_learning_intelligence.rag.dto.AdminKnowledgeChunkDto;
 import com.dts.dts_learning_intelligence.rag.dto.BackfillEmbeddingResultDto;
 import com.dts.dts_learning_intelligence.rag.dto.CreateKnowledgeChunkRequestDto;
+import com.dts.dts_learning_intelligence.rag.dto.ImportKnowledgeRequestDto;
+import com.dts.dts_learning_intelligence.rag.dto.ImportKnowledgeResultDto;
 import com.dts.dts_learning_intelligence.rag.dto.LegalDocumentSummaryDto;
 import com.dts.dts_learning_intelligence.rag.entity.LegalKnowledgeChunk;
 import com.dts.dts_learning_intelligence.rag.repository.LegalKnowledgeChunkRepository;
@@ -154,6 +156,124 @@ public class RagAdminKnowledgeService {
         LegalKnowledgeChunk chunk = chunkRepository.findById(chunkId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy chunk tri thức #" + chunkId));
         return applyContentTsvAndEmbedding(chunk);
+    }
+
+    public ImportKnowledgeResultDto importChunks(ImportKnowledgeRequestDto request) {
+        List<CreateKnowledgeChunkRequestDto> items = request != null && request.getItems() != null
+                ? request.getItems()
+                : List.of();
+        boolean skipDuplicates = request == null || request.isSkipDuplicates();
+
+        List<LegalKnowledgeChunk> insertedChunks = new ArrayList<>();
+        int skippedDuplicates = 0;
+
+        for (CreateKnowledgeChunkRequestDto item : items) {
+            String docNumber = item.getDocumentNumber().trim();
+            String docTitle = item.getDocumentTitle().trim();
+            String article = trimOrNull(item.getArticle());
+            String content = item.getContent().trim();
+
+            if (skipDuplicates) {
+                Long existing = jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*) FROM legal_knowledge_chunk
+                        WHERE document_number = ?
+                          AND COALESCE(article, '') = COALESCE(?, '')
+                          AND content = ?
+                        """,
+                        Long.class,
+                        docNumber,
+                        article != null ? article : "",
+                        content
+                );
+                if (existing != null && existing > 0) {
+                    skippedDuplicates++;
+                    continue;
+                }
+            }
+
+            String resolvedStatus = item.getValidityStatus() != null && !item.getValidityStatus().isBlank()
+                    ? item.getValidityStatus().trim().toUpperCase(Locale.ROOT)
+                    : "VALID";
+
+            LegalKnowledgeChunk saved = chunkRepository.saveAndFlush(LegalKnowledgeChunk.builder()
+                    .documentTitle(docTitle)
+                    .documentNumber(docNumber)
+                    .chapter(trimOrNull(item.getChapter()))
+                    .article(article)
+                    .clause(trimOrNull(item.getClause()))
+                    .point(trimOrNull(item.getPoint()))
+                    .content(content)
+                    .validityStatus(resolvedStatus)
+                    .build());
+
+            jdbcTemplate.update(
+                    "UPDATE legal_knowledge_chunk SET content_tsv = to_tsvector('simple', content) WHERE id = ?",
+                    saved.getId()
+            );
+            insertedChunks.add(saved);
+        }
+
+        int embedded = 0;
+        int failedEmbeddings = 0;
+        String lastError = null;
+        boolean stopEmbedding = false;
+
+        final int batchSize = 20;
+        for (int start = 0; start < insertedChunks.size(); start += batchSize) {
+            List<LegalKnowledgeChunk> batch = insertedChunks.subList(
+                    start,
+                    Math.min(start + batchSize, insertedChunks.size())
+            );
+            if (stopEmbedding) {
+                failedEmbeddings += batch.size();
+                continue;
+            }
+
+            List<GeminiEmbeddingClient.BatchDocumentInput> batchInputs = batch.stream()
+                    .map(c -> new GeminiEmbeddingClient.BatchDocumentInput(c.getContent(), c.getDocumentTitle()))
+                    .toList();
+            GeminiEmbeddingClient.BatchEmbeddingResult batchRes =
+                    geminiEmbeddingClient.embedDocumentsBatchWithDiagnostics(batchInputs);
+
+            if (batchRes.errorMessage() != null && !batchRes.errorMessage().isBlank()) {
+                lastError = batchRes.errorMessage();
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                Optional<String> vec = i < batchRes.vectors().size() ? batchRes.vectors().get(i) : Optional.empty();
+                if (vec.isPresent()) {
+                    try {
+                        int updated = jdbcTemplate.update(
+                                "UPDATE legal_knowledge_chunk SET embedding_gemini = cast(? as vector) WHERE id = ?",
+                                vec.get(),
+                                batch.get(i).getId()
+                        );
+                        if (updated > 0) {
+                            embedded++;
+                        } else {
+                            failedEmbeddings++;
+                        }
+                    } catch (Exception ex) {
+                        failedEmbeddings++;
+                        lastError = "Lỗi lưu vector vào PostgreSQL: " + ex.getMessage();
+                    }
+                } else {
+                    failedEmbeddings++;
+                }
+            }
+            if (batchRes.quotaOrAuthError()) {
+                stopEmbedding = true;
+            }
+        }
+
+        return ImportKnowledgeResultDto.builder()
+                .totalSubmitted(items.size())
+                .inserted(insertedChunks.size())
+                .skippedDuplicates(skippedDuplicates)
+                .embedded(embedded)
+                .failedEmbeddings(failedEmbeddings)
+                .lastError(lastError)
+                .build();
     }
 
     public BackfillEmbeddingResultDto backfillMissingEmbeddings(String documentNumber, boolean onlyValid, int limit) {

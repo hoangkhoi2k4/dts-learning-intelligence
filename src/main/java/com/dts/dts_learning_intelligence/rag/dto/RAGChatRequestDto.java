@@ -30,4 +30,10 @@ public class RAGChatRequestDto {
     @Valid
     @Size(max = 10, message = "Lịch sử hội thoại tối đa 10 lượt gần nhất")
     private List<ChatTurnDto> conversationHistory;
+
+    @Size(max = 6_000_000, message = "Kích thước ảnh đính kèm vượt quá giới hạn cho phép (tối đa ~4MB)")
+    private String imageBase64;
+
+    @Size(max = 50, message = "Định dạng ảnh không hợp lệ")
+    private String imageMimeType;
 }

@@ -389,4 +389,52 @@ class RAGOrchestrationServiceTest {
                 () -> orchestrationService.processChat(userId, request));
         verifyNoInteractions(quotaGuardService, queryRewriteService, geminiLLMClient);
     }
+
+    @Test
+    @DisplayName("Multimodal RAG rút mô tả ảnh qua Vision, tìm luật và truyền ảnh vào generateAnswer")
+    void multimodalRequestExtractsImageKeywordsAndForwardsImageToAnswer() {
+        UUID userId = UUID.randomUUID();
+        byte[] sampleBytes = new byte[]{7, 8, 9};
+        String b64 = java.util.Base64.getEncoder().encodeToString(sampleBytes);
+
+        RAGChatRequestDto request = RAGChatRequestDto.builder()
+                .message("Biển này là gì?")
+                .contextType("GENERAL")
+                .imageBase64(b64)
+                .imageMimeType("image/jpeg")
+                .build();
+
+        when(geminiLLMClient.describeTrafficImage(any(), eq("image/jpeg"), eq("Biển này là gì?")))
+                .thenReturn(GeminiGenerationResult.builder()
+                        .answerText("Biển P.102 cấm đi ngược chiều")
+                        .totalTokens(350)
+                        .build());
+        when(queryEmbeddingFailoverService.embedQuery(contains("Biển P.102")))
+                .thenReturn(Optional.of(new QueryEmbeddingResult("[0.1,0.2]", EmbeddingProvider.GEMINI)));
+
+        ScoredDocumentDto doc = ScoredDocumentDto.builder()
+                .id(UUID.randomUUID())
+                .documentNumber("QCVN 41:2024/BGTVT (Biển báo)")
+                .article("P.102")
+                .content("Biển báo P.102 - Cấm đi ngược chiều")
+                .vectorSimilarity(0.82)
+                .build();
+        when(hybridSearchService.search(anyString(), eq("[0.1,0.2]"), eq(EmbeddingProvider.GEMINI), anyInt()))
+                .thenReturn(List.of(doc));
+        when(hybridSearchService.toSources(anyList())).thenReturn(List.of());
+        when(geminiLLMClient.generateAnswer(eq("Biển này là gì?"), anyList(), contains("Biển P.102"), any(), eq("image/jpeg")))
+                .thenReturn(GeminiGenerationResult.builder()
+                        .answerText("Đây là biển P.102 Cấm đi ngược chiều.")
+                        .totalTokens(900)
+                        .isFallback(false)
+                        .provider("GEMINI")
+                        .modelUsed("gemini-3.5-flash-lite")
+                        .build());
+        when(quotaGuardService.getRemainingQueries(userId)).thenReturn(29);
+
+        RAGChatResponseDto resp = orchestrationService.processChat(userId, request);
+
+        assertEquals("Đây là biển P.102 Cấm đi ngược chiều.", resp.getAnswer());
+        verify(quotaGuardService).recordUsage(userId, 1250);
+    }
 }

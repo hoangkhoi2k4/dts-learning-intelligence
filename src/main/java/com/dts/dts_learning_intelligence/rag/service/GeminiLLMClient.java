@@ -67,6 +67,16 @@ public class GeminiLLMClient {
      * Sinh câu trả lời giải thích luật với khóa trần token và fallback an toàn.
      */
     public GeminiGenerationResult generateAnswer(String userQuestion, List<ScoredDocumentDto> contextDocuments, String learningContextSnippet) {
+        return generateAnswer(userQuestion, contextDocuments, learningContextSnippet, null, null);
+    }
+
+    public GeminiGenerationResult generateAnswer(
+            String userQuestion,
+            List<ScoredDocumentDto> contextDocuments,
+            String learningContextSnippet,
+            byte[] imageBytes,
+            String imageMimeType
+    ) {
         String apiKey = ragProperties.getGemini().getApiKey();
         String groqApiKey = ragProperties.getGroq().getApiKey();
         int maxOutputTokens = ragProperties.getTokenLimits().getMaxOutputTokens();
@@ -149,12 +159,46 @@ public class GeminiLLMClient {
                 systemInstruction,
                 userContent,
                 maxOutputTokens,
-                false
+                false,
+                imageBytes,
+                imageMimeType
         );
         if (result != null) {
             return result;
         }
         return buildFallbackResult(contextDocuments, "Hệ thống AI đang quá tải hoặc gặp gián đoạn tạm thời.");
+    }
+
+    /**
+     * Bước 1 của Multimodal RAG: dùng GEMINI_REWRITE_API_KEY (thinkingBudget = 0) nhìn ảnh biển báo/sa hình
+     * để rút trích mô tả và từ khóa giao thông phục vụ truy vấn RAG.
+     */
+    public GeminiGenerationResult describeTrafficImage(byte[] imageBytes, String imageMimeType, String userQuestion) {
+        if (imageBytes == null || imageBytes.length == 0) {
+            return null;
+        }
+        String resolvedKey = resolveRewriteApiKey();
+        if (resolvedKey == null || resolvedKey.isBlank()) {
+            return null;
+        }
+
+        String systemInstruction = """
+                Bạn là chuyên gia nhận diện biển báo giao thông và sa hình đường bộ Việt Nam (QCVN 41:2024/BGTVT).
+                Hãy quan sát kỹ hình ảnh và trích xuất ngắn gọn bằng tiếng Việt (tối đa 2-3 câu, dưới 80 từ):
+                - Nếu có biển báo: nêu mã biển (ví dụ P.102, P.103a, W.205, R.301...) nếu nhận diện được, hình dáng, màu sắc, ký hiệu và tên/ý nghĩa chính.
+                - Nếu là ảnh sa hình/giao lộ: nêu ngắn các phương tiện, hướng đi, đèn tín hiệu hoặc biển báo có trong hình.
+                - Nếu ảnh hoàn toàn KHÔNG liên quan đến giao thông/xe cộ/đường bộ, chỉ trả đúng cụm: KHONG_LIEN_QUAN_GIAO_THONG.
+                """;
+        String prompt = (userQuestion != null && !userQuestion.isBlank())
+                ? "Câu hỏi của học viên: " + userQuestion + "\nHãy mô tả nội dung giao thông trong ảnh để hỗ trợ tra cứu luật."
+                : "Hãy mô tả nội dung giao thông trong ảnh để hỗ trợ tra cứu luật.";
+
+        List<String> visionModels = collectUniqueModels(
+                ragProperties.getGemini().getRewriteModel(),
+                ragProperties.getGemini().getModel(),
+                "gemini-3.5-flash-lite"
+        );
+        return tryGeminiChain(visionModels, resolvedKey, 0, systemInstruction, prompt, 220, imageBytes, imageMimeType);
     }
 
     /**
@@ -173,7 +217,9 @@ public class GeminiLLMClient {
                 systemInstruction,
                 userContent,
                 256,
-                true
+                true,
+                null,
+                null
         );
         if (result == null) {
             throw new IllegalStateException("Cả Gemini Rewrite lẫn Groq đều không khả dụng.");
@@ -188,20 +234,22 @@ public class GeminiLLMClient {
             String systemInstruction,
             String userContent,
             int maxOutputTokens,
-            boolean fastModelFirstOnGroq
+            boolean fastModelFirstOnGroq,
+            byte[] imageBytes,
+            String imageMimeType
     ) {
         String providerPref = ragProperties.getLlm() != null ? ragProperties.getLlm().getPrimaryProvider() : "gemini";
-        boolean groqPrimary = "groq".equalsIgnoreCase(providerPref);
+        boolean groqPrimary = "groq".equalsIgnoreCase(providerPref) && (imageBytes == null || imageBytes.length == 0);
 
         if (groqPrimary) {
             GeminiGenerationResult groqFirst = tryGroqChain(systemInstruction, userContent, maxOutputTokens, fastModelFirstOnGroq);
             if (groqFirst != null) {
                 return groqFirst;
             }
-            return tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens);
+            return tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens, imageBytes, imageMimeType);
         }
 
-        GeminiGenerationResult geminiFirst = tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens);
+        GeminiGenerationResult geminiFirst = tryGeminiChain(geminiModels, geminiApiKey, thinkingBudget, systemInstruction, userContent, maxOutputTokens, imageBytes, imageMimeType);
         if (geminiFirst != null) {
             return geminiFirst;
         }
@@ -214,7 +262,9 @@ public class GeminiLLMClient {
             int thinkingBudget,
             String systemInstruction,
             String userContent,
-            int maxOutputTokens
+            int maxOutputTokens,
+            byte[] imageBytes,
+            String imageMimeType
     ) {
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             String trimmedKey = geminiApiKey.trim();
@@ -223,7 +273,7 @@ public class GeminiLLMClient {
                     return callModel(
                             candidateModel,
                             trimmedKey,
-                            buildRequestBody(candidateModel, systemInstruction, userContent, maxOutputTokens, thinkingBudget)
+                            buildRequestBody(candidateModel, systemInstruction, userContent, maxOutputTokens, thinkingBudget, imageBytes, imageMimeType)
                     );
                 } catch (Exception ex) {
                     log.warn("Gemini model '{}' failed: {}", candidateModel, summarizeError(ex));
@@ -283,6 +333,18 @@ public class GeminiLLMClient {
     }
 
     Map<String, Object> buildRequestBody(String modelName, String systemInstruction, String userContent, int maxOutputTokens, int thinkingBudget) {
+        return buildRequestBody(modelName, systemInstruction, userContent, maxOutputTokens, thinkingBudget, null, null);
+    }
+
+    Map<String, Object> buildRequestBody(
+            String modelName,
+            String systemInstruction,
+            String userContent,
+            int maxOutputTokens,
+            int thinkingBudget,
+            byte[] imageBytes,
+            String imageMimeType
+    ) {
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         generationConfig.put("maxOutputTokens", maxOutputTokens);
         generationConfig.put("temperature", 0.2);
@@ -293,9 +355,21 @@ public class GeminiLLMClient {
             generationConfig.put("thinkingConfig", Map.of("thinkingLevel", resolveThinkingLevel(thinkingBudget)));
         }
 
+        List<Map<String, Object>> userParts = new ArrayList<>();
+        if (imageBytes != null && imageBytes.length > 0) {
+            String safeMime = (imageMimeType != null && !imageMimeType.isBlank()) ? imageMimeType.trim() : "image/jpeg";
+            userParts.add(Map.of(
+                    "inlineData", Map.of(
+                            "mimeType", safeMime,
+                            "data", java.util.Base64.getEncoder().encodeToString(imageBytes)
+                    )
+            ));
+        }
+        userParts.add(Map.of("text", userContent));
+
         return Map.of(
                 "contents", List.of(
-                        Map.of("role", "user", "parts", List.of(Map.of("text", userContent)))
+                        Map.of("role", "user", "parts", userParts)
                 ),
                 "systemInstruction", Map.of(
                         "parts", List.of(Map.of("text", systemInstruction))

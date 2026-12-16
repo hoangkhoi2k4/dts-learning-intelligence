@@ -145,6 +145,14 @@ public class RAGAdminController {
         return ResponseEntity.status(HttpStatus.CREATED).body(knowledgeService.createChunk(request));
     }
 
+    @PostMapping("/knowledge/chunks/import")
+    public ResponseEntity<ImportKnowledgeResultDto> importKnowledgeChunks(
+            @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,
+            @Valid @RequestBody ImportKnowledgeRequestDto request) {
+        assertAdminRole(rolesHeader);
+        return ResponseEntity.ok(knowledgeService.importChunks(request));
+    }
+
     @PostMapping("/knowledge/chunks/{chunkId}/embed")
     public ResponseEntity<AdminKnowledgeChunkDto> reembedKnowledgeChunk(
             @RequestHeader(value = "X-User-Roles", required = false) String rolesHeader,

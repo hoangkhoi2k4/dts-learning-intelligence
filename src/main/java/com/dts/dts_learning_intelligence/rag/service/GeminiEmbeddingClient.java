@@ -44,6 +44,14 @@ public class GeminiEmbeddingClient {
         }
     }
 
+    public record BatchDocumentInput(String content, String title) {}
+
+    public record BatchEmbeddingResult(
+            List<Optional<String>> vectors,
+            String errorMessage,
+            boolean quotaOrAuthError
+    ) {}
+
     private final RAGProperties ragProperties;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
@@ -168,6 +176,113 @@ public class GeminiEmbeddingClient {
             }
         }
         return lastFailure;
+    }
+
+    /**
+     * Gọi Gemini :batchEmbedContents (tối đa 20 chunk/lô) để nạp nhanh các tệp tri thức lớn như 221 biển báo.
+     */
+    public BatchEmbeddingResult embedDocumentsBatchWithDiagnostics(List<BatchDocumentInput> items) {
+        if (items == null || items.isEmpty()) {
+            return new BatchEmbeddingResult(List.of(), null, false);
+        }
+
+        List<Optional<String>> emptyResult = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            emptyResult.add(Optional.empty());
+        }
+
+        List<String> candidateKeys = resolveAdminEmbeddingKeys();
+        if (candidateKeys.isEmpty()) {
+            return new BatchEmbeddingResult(
+                    emptyResult,
+                    "Chưa cấu hình GEMINI_EMBEDDING_API_KEY hoặc GEMINI_API_KEY trên máy chủ.",
+                    true
+            );
+        }
+
+        String modelName = ragProperties.getGemini().getEmbeddingModel();
+        String fullModel = modelName != null && modelName.startsWith("models/") ? modelName : "models/" + modelName;
+        int dimensions = ragProperties.getGemini().getEmbeddingDimensions();
+
+        List<Map<String, Object>> requests = new ArrayList<>(items.size());
+        for (BatchDocumentInput item : items) {
+            Map<String, Object> req = new LinkedHashMap<>();
+            req.put("model", fullModel);
+            req.put("content", Map.of("parts", List.of(Map.of("text", item.content()))));
+            req.put("taskType", "RETRIEVAL_DOCUMENT");
+            if (item.title() != null && !item.title().isBlank()) {
+                req.put("title", item.title().trim());
+            }
+            req.put("outputDimensionality", dimensions);
+            requests.add(req);
+        }
+        Map<String, Object> body = Map.of("requests", requests);
+
+        String lastError = "Không thể tạo vector hàng loạt từ Gemini.";
+        boolean lastAuthOrQuota = false;
+
+        for (String key : candidateKeys) {
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    byte[] responseBytes = adminRestClient.post()
+                            .uri("/models/{model}:batchEmbedContents", modelName)
+                            .header("x-goog-api-key", key)
+                            .body(body)
+                            .retrieve()
+                            .body(byte[].class);
+
+                    String responseJson = responseBytes != null ? new String(responseBytes, StandardCharsets.UTF_8) : "";
+                    List<Optional<String>> parsed = parseBatchEmbeddingResponse(responseJson, items.size(), dimensions);
+                    if (parsed.stream().anyMatch(Optional::isPresent)) {
+                        return new BatchEmbeddingResult(parsed, null, false);
+                    }
+                    lastError = "Phản hồi batchEmbedContents từ Gemini không hợp lệ hoặc sai số chiều (" + dimensions + ").";
+                    lastAuthOrQuota = false;
+                } catch (HttpStatusCodeException ex) {
+                    int code = ex.getStatusCode().value();
+                    lastAuthOrQuota = code == 400 || code == 401 || code == 403 || code == 429;
+                    lastError = summarizeHttpError(code, ex.getResponseBodyAsString());
+                    log.warn("Admin Gemini batchEmbedContents failed (model={}, attempt={}, status={}): {}",
+                            modelName, attempt, code, lastError);
+                    if (lastAuthOrQuota) {
+                        break;
+                    }
+                } catch (Exception ex) {
+                    lastAuthOrQuota = false;
+                    lastError = summarizeNetworkError(ex);
+                    log.warn("Admin Gemini batchEmbedContents failed (model={}, attempt={}): {}",
+                            modelName, attempt, lastError);
+                }
+                if (attempt == 1) {
+                    sleepQuietly(400L);
+                }
+            }
+        }
+        return new BatchEmbeddingResult(emptyResult, lastError, lastAuthOrQuota);
+    }
+
+    List<Optional<String>> parseBatchEmbeddingResponse(String responseJson, int expectedCount, int expectedDim) {
+        List<Optional<String>> vectors = new ArrayList<>(expectedCount);
+        for (int i = 0; i < expectedCount; i++) {
+            vectors.add(Optional.empty());
+        }
+        if (responseJson == null || responseJson.isBlank()) {
+            return vectors;
+        }
+        try {
+            JsonNode embeddingsNode = objectMapper.readTree(responseJson).path("embeddings");
+            if (!embeddingsNode.isArray()) {
+                return vectors;
+            }
+            int limit = Math.min(expectedCount, embeddingsNode.size());
+            for (int i = 0; i < limit; i++) {
+                JsonNode valuesNode = embeddingsNode.get(i).path("values");
+                vectors.set(i, EmbeddingClientSupport.toPgVectorLiteral(valuesNode, expectedDim));
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to parse Gemini batch embedding response: {}", ex.getMessage());
+        }
+        return vectors;
     }
 
     private List<String> resolveAdminEmbeddingKeys() {

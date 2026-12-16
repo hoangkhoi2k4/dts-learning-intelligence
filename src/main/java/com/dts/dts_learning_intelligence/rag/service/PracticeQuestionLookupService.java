@@ -171,6 +171,7 @@ public class PracticeQuestionLookupService {
                     .correctAnswer(data.path("correctAnswer").asText(null))
                     .isCritical(data.path("isCritical").asBoolean(false))
                     .explanation(data.path("explanation").asText(null))
+                    .imageUrl(data.path("imageUrl").asText(null))
                     .build();
 
             return detail.getQuestionText() != null ? Optional.of(detail) : Optional.empty();
@@ -183,7 +184,7 @@ public class PracticeQuestionLookupService {
     private Optional<QuestionDetailDto> fetchViaJdbcFallback(Integer questionId) {
         try {
             String sql = """
-                    SELECT id, chapter, question_text, options::text as options_json, correct_answer, is_critical, explanation, source_question_id, bank_version
+                    SELECT id, chapter, question_text, options::text as options_json, correct_answer, is_critical, explanation, image_url, source_question_id, bank_version
                     FROM questions
                     WHERE id = ? OR source_question_id = ?
                     LIMIT 1
@@ -210,6 +211,7 @@ public class PracticeQuestionLookupService {
                             .correctAnswer(rs.getString("correct_answer"))
                             .isCritical(rs.getBoolean("is_critical"))
                             .explanation(rs.getString("explanation"))
+                            .imageUrl(rs.getString("image_url"))
                             .build());
                 }
                 return Optional.empty();

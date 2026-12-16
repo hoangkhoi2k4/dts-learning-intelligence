@@ -35,9 +35,13 @@ public class RagChatHistoryService {
             String contextUsed,
             boolean isFallback) {
         try {
+            boolean hasUploadedImage = request.getImageBase64() != null && !request.getImageBase64().isBlank();
+            String persistedQuestion = hasUploadedImage
+                    ? "[Đính kèm hình ảnh] " + request.getMessage()
+                    : request.getMessage();
             RagChatHistory entity = RagChatHistory.builder()
                     .userId(userId)
-                    .question(request.getMessage())
+                    .question(persistedQuestion)
                     .answer(answer)
                     .sources(sources != null ? sources : List.of())
                     .contextType(contextUsed != null && !contextUsed.isBlank() ? contextUsed : "GENERAL")

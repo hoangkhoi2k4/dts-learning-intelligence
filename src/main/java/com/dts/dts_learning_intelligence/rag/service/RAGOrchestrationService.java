@@ -3,8 +3,8 @@ package com.dts.dts_learning_intelligence.rag.service;
 import com.dts.dts_learning_intelligence.rag.config.RAGProperties;
 import com.dts.dts_learning_intelligence.rag.dto.*;
 import com.dts.dts_learning_intelligence.rag.util.VietnameseQueryCleaner;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class RAGOrchestrationService {
 
@@ -30,6 +29,59 @@ public class RAGOrchestrationService {
     private final TrafficDomainGuardService domainGuardService;
     private final QueryRewriteService queryRewriteService;
     private final RAGProperties ragProperties;
+    private final ImageContextLoader imageContextLoader;
+
+    public RAGOrchestrationService(
+            TokenQuotaGuardService quotaGuardService,
+            UserAiRestrictionService restrictionService,
+            DTSContextAdapterService contextAdapterService,
+            PracticeQuestionLookupService questionLookupService,
+            HybridSearchService hybridSearchService,
+            QueryEmbeddingFailoverService queryEmbeddingFailoverService,
+            GeminiLLMClient geminiLLMClient,
+            CitationValidatorService citationValidatorService,
+            RagChatHistoryService chatHistoryService,
+            TrafficDomainGuardService domainGuardService,
+            QueryRewriteService queryRewriteService,
+            RAGProperties ragProperties
+    ) {
+        this(
+                quotaGuardService, restrictionService, contextAdapterService, questionLookupService,
+                hybridSearchService, queryEmbeddingFailoverService, geminiLLMClient, citationValidatorService,
+                chatHistoryService, domainGuardService, queryRewriteService, ragProperties, new ImageContextLoader()
+        );
+    }
+
+    @Autowired
+    public RAGOrchestrationService(
+            TokenQuotaGuardService quotaGuardService,
+            UserAiRestrictionService restrictionService,
+            DTSContextAdapterService contextAdapterService,
+            PracticeQuestionLookupService questionLookupService,
+            HybridSearchService hybridSearchService,
+            QueryEmbeddingFailoverService queryEmbeddingFailoverService,
+            GeminiLLMClient geminiLLMClient,
+            CitationValidatorService citationValidatorService,
+            RagChatHistoryService chatHistoryService,
+            TrafficDomainGuardService domainGuardService,
+            QueryRewriteService queryRewriteService,
+            RAGProperties ragProperties,
+            ImageContextLoader imageContextLoader
+    ) {
+        this.quotaGuardService = quotaGuardService;
+        this.restrictionService = restrictionService;
+        this.contextAdapterService = contextAdapterService;
+        this.questionLookupService = questionLookupService;
+        this.hybridSearchService = hybridSearchService;
+        this.queryEmbeddingFailoverService = queryEmbeddingFailoverService;
+        this.geminiLLMClient = geminiLLMClient;
+        this.citationValidatorService = citationValidatorService;
+        this.chatHistoryService = chatHistoryService;
+        this.domainGuardService = domainGuardService;
+        this.queryRewriteService = queryRewriteService;
+        this.ragProperties = ragProperties;
+        this.imageContextLoader = imageContextLoader;
+    }
 
     public RAGChatResponseDto processChat(UUID userId, RAGChatRequestDto request) {
         // 0. Kiểm tra tài khoản có đang bị Admin khóa quyền dùng AI (tạm thời / vĩnh viễn) hay không
@@ -51,13 +103,16 @@ public class RAGOrchestrationService {
         }
 
         boolean isFollowUpTurn = request.getConversationHistory() != null && !request.getConversationHistory().isEmpty();
+        Optional<ImageContextLoader.LoadedImage> loadedImage = imageContextLoader.loadImage(request, questionDetail);
+        boolean hasAttachedImage = loadedImage.isPresent();
 
         // 2.2 Tầng 1 Guardrail TRƯỚC QueryRewrite: chặn ngay Prompt Injection / Blacklist khỏi tốn GEMINI_REWRITE_API_KEY
         TrafficDomainGuardService.GuardDecision rawPreDecision = domainGuardService.inspectPreRetrieval(
                 request.getMessage(),
                 request.getContextType(),
                 questionDetail,
-                isFollowUpTurn
+                isFollowUpTurn,
+                hasAttachedImage
         );
         if (rawPreDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
             return buildGuardedResponse(userId, request, rawPreDecision);
@@ -72,16 +127,47 @@ public class RAGOrchestrationService {
                     workingQuery,
                     request.getContextType(),
                     questionDetail,
-                    false
+                    false,
+                    hasAttachedImage
             );
             if (rewrittenPreDecision.action() != TrafficDomainGuardService.GuardAction.ALLOW) {
                 return buildGuardedResponse(userId, request, rewrittenPreDecision);
             }
         }
 
+        // 2.4 Multimodal Vision Extract: nếu có ảnh (từ user upload hoặc từ câu hỏi thi), dùng Gemini Vision rút mô tả chữ phục vụ truy vấn
+        String imageDescription = "";
+        int visionExtractTokens = 0;
+        if (hasAttachedImage) {
+            ImageContextLoader.LoadedImage img = loadedImage.get();
+            GeminiGenerationResult visionResult = geminiLLMClient.describeTrafficImage(img.bytes(), img.mimeType(), workingQuery);
+            if (visionResult != null) {
+                visionExtractTokens = Math.max(0, visionResult.getTotalTokens());
+                String desc = visionResult.getAnswerText() != null ? visionResult.getAnswerText().trim() : "";
+                if (desc.contains("KHONG_LIEN_QUAN_GIAO_THONG")) {
+                    return buildGuardedResponse(
+                            userId,
+                            request,
+                            TrafficDomainGuardService.GuardDecision.outOfScope(
+                                    TrafficDomainGuardService.OUT_OF_SCOPE_RESPONSE,
+                                    "image_out_of_scope"
+                            )
+                    );
+                }
+                imageDescription = desc;
+            }
+        }
+
         // 3. Trích xuất ngữ cảnh học tập & từ khóa tìm kiếm (truyền bankVersion động từ câu hỏi thực tế)
         String bankVersion = questionDetail != null ? questionDetail.getBankVersion() : null;
         String contextSnippet = buildLearningContextSnippet(request, questionDetail, bankVersion);
+        if (contextSnippet == null) {
+            contextSnippet = "";
+        }
+        if (!imageDescription.isBlank()) {
+            contextSnippet = (contextSnippet.isBlank() ? "" : contextSnippet + "\n")
+                    + "- Mô tả hình ảnh đính kèm: " + imageDescription;
+        }
         String contextSearchKeywords = contextAdapterService.extractSearchKeywords(
                 request.getContextType(),
                 request.getContextRefId(),
@@ -90,20 +176,24 @@ public class RAGOrchestrationService {
         String questionSearchKeywords = (questionDetail != null && questionDetail.getQuestionText() != null)
                 ? VietnameseQueryCleaner.clean(questionDetail.getQuestionText()).rawKeywords()
                 : "";
+        String imageKeywords = !imageDescription.isBlank()
+                ? VietnameseQueryCleaner.clean(imageDescription).rawKeywords()
+                : "";
 
         // 4. Xây dựng câu truy vấn tìm kiếm tối ưu (lượt đầu ưu tiên câu hỏi đề thi; lượt hỏi bồi ưu tiên workingQuery đã rewrite)
+        String mergedQuestionKeywords = (questionSearchKeywords + " " + imageKeywords).trim();
         String effectiveSearchQuery = buildEffectiveSearchQuery(
                 workingQuery,
-                questionSearchKeywords,
+                mergedQuestionKeywords,
                 contextSearchKeywords,
                 isFollowUpTurn
         );
-        log.info("RAG search query formulated: '{}' (followUp={}, from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
-                effectiveSearchQuery, isFollowUpTurn, request.getMessage(), workingQuery, questionSearchKeywords, contextSearchKeywords);
+        log.info("RAG search query formulated: '{}' (followUp={}, hasImage={}, from raw message: '{}', workingQuery: '{}', questionKeywords: '{}', context: '{}')",
+                effectiveSearchQuery, isFollowUpTurn, hasAttachedImage, request.getMessage(), workingQuery, mergedQuestionKeywords, contextSearchKeywords);
 
         // 5. Tìm kiếm kết hợp Hybrid Search (Gemini 1024-dim Vector Search + Multi-Tier FTS + RRF)
         int topK = Math.max(1, ragProperties.getGemini().getRetrievalTopK());
-        String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords, isFollowUpTurn);
+        String semanticSearchQuery = buildSemanticSearchQuery(workingQuery, questionDetail, contextSearchKeywords, imageDescription, isFollowUpTurn);
         Optional<QueryEmbeddingResult> queryEmbedding = queryEmbeddingFailoverService.embedQuery(semanticSearchQuery);
         List<ScoredDocumentDto> retrievedDocs = hybridSearchService.search(
                 effectiveSearchQuery,
@@ -114,7 +204,7 @@ public class RAGOrchestrationService {
 
         // 5.5 Tầng 2 Guardrail: Kiểm tra ngưỡng độ liên quan trước khi gọi Gemini LLM
         if (!domainGuardService.isRetrievalRelevant(
-                workingQuery,
+                workingQuery + (imageDescription.isBlank() ? "" : " " + imageDescription),
                 request.getContextType(),
                 questionDetail,
                 retrievedDocs
@@ -131,12 +221,20 @@ public class RAGOrchestrationService {
 
         List<LegalSourceDto> sources = hybridSearchService.toSources(retrievedDocs);
 
-        // 6. Sinh câu trả lời qua Gemini LLM (khóa trần token, có fallback)
-        GeminiGenerationResult genResult = geminiLLMClient.generateAnswer(
-                workingQuery,
-                retrievedDocs,
-                contextSnippet
-        );
+        // 6. Sinh câu trả lời qua Gemini LLM (gửi kèm ảnh thật nếu có, khóa trần token, có fallback)
+        GeminiGenerationResult genResult = hasAttachedImage
+                ? geminiLLMClient.generateAnswer(
+                        workingQuery,
+                        retrievedDocs,
+                        contextSnippet,
+                        loadedImage.get().bytes(),
+                        loadedImage.get().mimeType()
+                )
+                : geminiLLMClient.generateAnswer(
+                        workingQuery,
+                        retrievedDocs,
+                        contextSnippet
+                );
 
         // 7. Hậu kiểm tra tính hợp lệ của trích dẫn nguồn & tự bổ sung căn cứ đối chiếu nếu LLM bỏ sót
         String finalAnswerText = genResult.getAnswerText();
@@ -152,8 +250,10 @@ public class RAGOrchestrationService {
                     userId, citationResult.unverifiedFines());
         }
 
-        // 8. Ghi nhận Token tiêu thụ thực tế (gồm cả token của QueryRewrite) vào DB
-        int totalConsumedTokens = Math.max(0, genResult.getTotalTokens()) + Math.max(0, rewriteResult.totalTokens());
+        // 8. Ghi nhận Token tiêu thụ thực tế (gồm cả QueryRewrite + Vision Extract) vào DB
+        int totalConsumedTokens = Math.max(0, genResult.getTotalTokens())
+                + Math.max(0, rewriteResult.totalTokens())
+                + visionExtractTokens;
         if (!genResult.isFallback() && !retrievedDocs.isEmpty()) {
             quotaGuardService.recordUsage(userId, totalConsumedTokens);
         } else {
@@ -257,16 +357,24 @@ public class RAGOrchestrationService {
             String userMessage,
             QuestionDetailDto questionDetail,
             String contextKeywords,
+            String imageDescription,
             boolean isFollowUpTurn
     ) {
-        if (isFollowUpTurn && userMessage != null && !userMessage.isBlank()) {
-            return userMessage.trim();
-        }
         StringBuilder sb = new StringBuilder();
+        if (isFollowUpTurn && userMessage != null && !userMessage.isBlank()) {
+            sb.append(userMessage.trim());
+            if (imageDescription != null && !imageDescription.isBlank()) {
+                sb.append(' ').append(imageDescription.trim());
+            }
+            return sb.toString().trim();
+        }
         if (questionDetail != null && questionDetail.getQuestionText() != null && !questionDetail.getQuestionText().isBlank()) {
             sb.append(questionDetail.getQuestionText().trim()).append(' ');
         } else if (contextKeywords != null && !contextKeywords.isBlank()) {
             sb.append(contextKeywords.trim()).append(' ');
+        }
+        if (imageDescription != null && !imageDescription.isBlank()) {
+            sb.append(imageDescription.trim()).append(' ');
         }
         if (userMessage != null && !userMessage.isBlank()) {
             sb.append(userMessage.trim());

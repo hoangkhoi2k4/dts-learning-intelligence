@@ -403,4 +403,31 @@ class GeminiLLMClientTest {
         assertTrue(result.getAnswerText().contains("- Phạt tiền 18-20 triệu đồng."));
         assertFalse(result.getAnswerText().contains("- - "));
     }
+
+    @Test
+    @DisplayName("buildRequestBody gắn inlineData base64 khi có hình ảnh đính kèm")
+    void buildRequestBodyIncludesInlineDataWhenImageProvided() {
+        byte[] sampleBytes = new byte[]{1, 2, 3, 4};
+        Map<String, Object> body = client.buildRequestBody(
+                "gemini-3.5-flash-lite",
+                "system",
+                "Biển này là gì?",
+                1024,
+                0,
+                sampleBytes,
+                "image/png"
+        );
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contents = (List<Map<String, Object>>) body.get("contents");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) contents.get(0).get("parts");
+        assertEquals(2, parts.size());
+        assertTrue(parts.get(0).containsKey("inlineData"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inlineData = (Map<String, Object>) parts.get(0).get("inlineData");
+        assertEquals("image/png", inlineData.get("mimeType"));
+        assertEquals(java.util.Base64.getEncoder().encodeToString(sampleBytes), inlineData.get("data"));
+        assertEquals("Biển này là gì?", parts.get(1).get("text"));
+    }
 }

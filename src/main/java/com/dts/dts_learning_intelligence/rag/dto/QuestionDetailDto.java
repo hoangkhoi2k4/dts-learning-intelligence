@@ -22,6 +22,7 @@ public class QuestionDetailDto {
     private String correctAnswer;
     private Boolean isCritical;
     private String explanation;
+    private String imageUrl;
     private String skillCode;
     private String skillName;
 }
