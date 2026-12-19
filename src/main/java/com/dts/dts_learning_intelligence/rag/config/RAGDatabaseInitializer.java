@@ -8,6 +8,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "dts.schema.bootstrap", havingValue = "true", matchIfMissing = true)
 @Order(1)
 @RequiredArgsConstructor
 @Slf4j

@@ -16,6 +16,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.dts.dts_learning_intelligence.service.SimulationV2;
 
 @RestController
 @RequestMapping("/api/learning-intelligence/v1")
@@ -46,6 +47,15 @@ public class LearningIntelligenceController {
                         (p1, p2) -> p1
                 ));
 
+        // Keep theory profiles in their own bank, never use a legacy simulation profile.
+        profileMap.keySet().removeIf(code -> code.startsWith("SIM_"));
+        boolean enabled = SimulationV2.supported(licenseClass);
+        if (enabled) {
+            profileRepo.findByUserIdAndLicenseClassAndBankVersionAndTaxonomyVersion(
+                    userId, licenseClass, SimulationV2.BANK, DEFAULT_TAXONOMY_VERSION)
+                    .stream().filter(p -> p.getSkillCode().startsWith("SIM_"))
+                    .forEach(p -> profileMap.put(p.getSkillCode(), p));
+        }
         // Lấy danh mục 14 kỹ năng đã ban hành
         var publishedTaxonomies = taxonomyRepo.findByTaxonomyVersionAndStatus(DEFAULT_TAXONOMY_VERSION, "PUBLISHED");
         if (publishedTaxonomies.isEmpty()) {
@@ -55,6 +65,8 @@ public class LearningIntelligenceController {
         // Tạo danh sách đầy đủ các kỹ năng (nếu chưa có thì bổ sung profile ảo mặc định INSUFFICIENT_DATA)
         List<com.dts.dts_learning_intelligence.entity.LearnerSkillProfile> fullProfiles = new java.util.ArrayList<>();
         for (var tax : publishedTaxonomies) {
+            boolean simulation = tax.getSkillCode().startsWith("SIM_");
+            if (simulation && !enabled) continue;
             var profile = profileMap.get(tax.getSkillCode());
             if (profile != null) {
                 fullProfiles.add(profile);
@@ -62,7 +74,7 @@ public class LearningIntelligenceController {
                 fullProfiles.add(com.dts.dts_learning_intelligence.entity.LearnerSkillProfile.builder()
                         .userId(userId)
                         .licenseClass(licenseClass)
-                        .bankVersion(DEFAULT_BANK_VERSION)
+                        .bankVersion(simulation ? SimulationV2.BANK : DEFAULT_BANK_VERSION)
                         .taxonomyVersion(DEFAULT_TAXONOMY_VERSION)
                         .skillCode(tax.getSkillCode())
                         .masteryScore(new java.math.BigDecimal("0.5000"))
@@ -83,7 +95,7 @@ public class LearningIntelligenceController {
         return ResponseEntity.ok(Map.of(
                 "userId", userId,
                 "licenseClass", licenseClass,
-                "overallStatus", existingProfiles.isEmpty() ? "INSUFFICIENT_DATA" : "ACTIVE",
+                "overallStatus", profileMap.isEmpty() ? "INSUFFICIENT_DATA" : "ACTIVE",
                 "skills", fullProfiles
         ));
     }
@@ -188,11 +200,15 @@ public class LearningIntelligenceController {
             @RequestBody(required = false) CreateSimulationPlaylistRequest req) {
         String license = (req != null && req.licenseClass() != null) ? req.licenseClass() : "B";
         int limit = (req != null && req.limit() != null && req.limit() > 0) ? req.limit() : 10;
-        String bankVersion = (req != null && req.bankVersion() != null && !req.bankVersion().isBlank()) 
-                ? req.bankVersion() : DEFAULT_BANK_VERSION;
-
-        var items = recommendationService.selectWeakestScenarios(
-                userId, license, bankVersion, DEFAULT_TAXONOMY_VERSION, limit);
+        String bankVersion = SimulationV2.BANK;
+        if (req != null && req.bankVersion() != null && !req.bankVersion().isBlank()
+                && !bankVersion.equals(req.bankVersion())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Phiên bản mô phỏng không còn hoạt động."));
+        }
+        var items = SimulationV2.supported(license)
+                ? recommendationService.selectWeakestScenarios(userId, license, bankVersion,
+                        DEFAULT_TAXONOMY_VERSION, Math.max(1, Math.min(limit, 120)))
+                : List.of();
 
         return ResponseEntity.ok(Map.of(
                 "userId", userId,

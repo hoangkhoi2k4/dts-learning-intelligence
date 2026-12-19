@@ -162,12 +162,7 @@ public class AdaptiveRecommendationService {
         List<SimulationSkillMapping> allScenarios = simMappingRepo
                 .findByBankVersionAndTaxonomyVersionAndStatus(bankVersion, taxonomyVersion, "PUBLISHED");
 
-        // Fallback: nếu theo bankVersion truyền vào rỗng, tìm theo bankVersion mặc định dts-2026-600-v1 hoặc bất kỳ bản ghi PUBLISHED
-        if (allScenarios.isEmpty()) {
-            allScenarios = simMappingRepo.findAll().stream()
-                    .filter(s -> "PUBLISHED".equalsIgnoreCase(s.getStatus()))
-                    .toList();
-        }
+        if (allScenarios.isEmpty()) return List.of();
 
         // Lấy hồ sơ kỹ năng của user
         Map<String, LearnerSkillProfile> profileMap = profileRepo
@@ -180,7 +175,7 @@ public class AdaptiveRecommendationService {
         Map<Integer, OffsetDateTime> lastAttemptedMap = new HashMap<>();
         Map<Integer, Double> avgScoreMap = new HashMap<>();
 
-        List<Object[]> rawStats = evidenceRepo.findRawSimulationStatsPerScenario(userId, licenseClass);
+        List<Object[]> rawStats = evidenceRepo.findRawSimulationStatsPerScenario(userId, licenseClass, bankVersion);
         for (Object[] row : rawStats) {
             if (row[0] != null) {
                 Integer sNum = ((Number) row[0]).intValue();

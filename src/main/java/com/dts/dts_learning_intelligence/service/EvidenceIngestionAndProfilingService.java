@@ -83,7 +83,17 @@ public class EvidenceIngestionAndProfilingService {
         double weight = 1.0;
 
         if ("SIMULATION".equalsIgnoreCase(event.getActivityType())) {
-            // 1. Bỏ qua nếu không bấm phím (UNANSWERED / firstResponseMs == null hoặc score == null)
+            boolean v2 = SimulationV2.BANK.equals(event.getBankVersion());
+            if (v2 && !SimulationV2.supported(event.getLicenseClass())) return;
+            // Also recognize pre-upgrade keys if an old video finishes after deployment.
+            if (v2 && event.getSessionId() != null && event.getScenarioNumber() != null &&
+                    evidenceRepo.existsByUserIdAndBankVersionAndSessionIdAndScenarioNumberAndActivityType(
+                            event.getUserId(), event.getBankVersion(), event.getSessionId(),
+                            event.getScenarioNumber(), "SIMULATION")) return;
+            if (v2 && event.getFirstResponseMs() == null) {
+                saveIgnoredEvidence(event);
+                return;
+            }
             if ("UNANSWERED".equalsIgnoreCase(event.getOutcome()) || event.getScore() == null) {
                 saveIgnoredEvidence(event);
                 return;
@@ -100,6 +110,7 @@ public class EvidenceIngestionAndProfilingService {
                         event.getBankVersion(), DEFAULT_TAXONOMY_VERSION, event.getScenarioNumber()).orElse(null);
             }
             if (simMapping == null && event.getScenarioNumber() != null) {
+                if (v2) throw new IllegalStateException("Missing V2 scenario mapping");
                 // Thử tra cứu theo các phiên bản ngân hàng chuẩn
                 simMapping = simMappingRepo.findByBankVersionAndTaxonomyVersionAndScenarioNumber(
                         "dts-simulation-120-video-v1", DEFAULT_TAXONOMY_VERSION, event.getScenarioNumber()).orElse(null);
@@ -109,6 +120,11 @@ public class EvidenceIngestionAndProfilingService {
                 }
             }
 
+            if (v2 && (simMapping == null || !"PUBLISHED".equals(simMapping.getStatus())
+                    || !java.util.Objects.equals(simMapping.getScenarioNumber(), event.getScenarioNumber())
+                    || (event.getScenarioId() != null && !event.getScenarioId().equals(simMapping.getScenarioId())))) {
+                throw new IllegalStateException("Invalid V2 scenario mapping");
+            }
             if (simMapping == null) {
                 int num = event.getScenarioNumber() != null ? event.getScenarioNumber() : 1;
                 String fallbackSkill = num <= 29 ? "SIM_CH1_URBAN" :
@@ -126,7 +142,9 @@ public class EvidenceIngestionAndProfilingService {
             earnedScore = Math.max(0.0, Math.min(5.0, event.getScore())) / 5.0;
 
             if (event.getScenarioNumber() != null) {
-                long prevAttempts = evidenceRepo.countByUserIdAndLicenseClassAndBankVersionAndScenarioNumber(
+                long prevAttempts = v2 ? evidenceRepo.countedReactions(event.getUserId(), event.getLicenseClass(),
+                        event.getBankVersion(), event.getScenarioNumber())
+                        : evidenceRepo.countByUserIdAndLicenseClassAndBankVersionAndScenarioNumber(
                         event.getUserId(), event.getLicenseClass(), event.getBankVersion(), event.getScenarioNumber());
                 currentAttemptNo = (int) prevAttempts + 1;
                 weight = Math.pow(0.5, currentAttemptNo - 1);

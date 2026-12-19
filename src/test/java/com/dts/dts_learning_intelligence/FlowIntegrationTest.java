@@ -20,8 +20,32 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:tc:postgresql:16-alpine:///dts_simulation_test",
+        "spring.datasource.driver-class-name=org.testcontainers.jdbc.ContainerDatabaseDriver",
+        "spring.datasource.username=test", "spring.datasource.password=test",
+        "spring.jpa.hibernate.ddl-auto=create-drop", "dts.kafka.enabled=false",
+        "dts.schema.bootstrap=false", "dts.rag.enabled=false", "dts.practice.mock-enabled=true"
+})
+@org.springframework.transaction.annotation.Transactional
 public class FlowIntegrationTest {
+    @Autowired private com.dts.dts_learning_intelligence.repository.SkillTaxonomyRepository skills;
+    @Autowired private com.dts.dts_learning_intelligence.repository.QuestionSkillMappingRepository questions;
+    @Autowired private com.dts.dts_learning_intelligence.repository.LearningEvidenceRepository evidence;
+
+    @org.junit.jupiter.api.BeforeEach
+    void isolatedCatalog() {
+        for (int n = 1; n <= 14; n++) {
+            String code = n == 14 ? "SIM_CH1_URBAN" : "TEST_" + n;
+            skills.save(com.dts.dts_learning_intelligence.entity.SkillTaxonomy.builder()
+                    .taxonomyVersion("tax-v1.0").skillCode(code).skillName(code).chapterId(1).build());
+            if (n <= 2) questions.save(com.dts.dts_learning_intelligence.entity.QuestionSkillMapping.builder()
+                    .contentBuilderQuestionId(UUID.randomUUID()).sourceQuestionId(n).practiceQuestionId(n)
+                    .bankVersion("dts-2026-600-v1").taxonomyVersion("tax-v1.0").primarySkillCode(code)
+                    .applicableLicenses(List.of("B")).build());
+        }
+    }
+
 
     @Autowired
     private StudyPlanOrchestrationService planService;
@@ -173,7 +197,7 @@ public class FlowIntegrationTest {
     void testSimulationProfilingFlow() {
         UUID testUserId = UUID.randomUUID();
         String licenseClass = "B";
-        String bankVersion = "dts-2026-600-v1";
+        String bankVersion = "dts-simulation-120-mp4-v2";
         String taxonomyVersion = "tax-v1.0";
         String simSkillCode = "SIM_CH1_URBAN";
 
@@ -208,6 +232,21 @@ public class FlowIntegrationTest {
                 .build();
         ingestionService.processLearningEvent(simEv1);
 
+        ingestionService.processLearningEvent(simEv1);
+        Assertions.assertEquals(1, evidence.countedReactions(testUserId, licenseClass, bankVersion, 1));
+        Assertions.assertTrue(evidence.findRawSimulationStatsPerScenario(testUserId, licenseClass,
+                "dts-simulation-120-video-v1").isEmpty());
+        ingestionService.processLearningEvent(LearningEventDto.builder()
+                .eventId(UUID.randomUUID()).userId(testUserId).licenseClass(licenseClass)
+                .bankVersion(bankVersion).activityType("SIMULATION").scenarioNumber(1)
+                .outcome("UNANSWERED").occurredAt(OffsetDateTime.now()).build());
+        Assertions.assertEquals(1, evidence.countedReactions(testUserId, licenseClass, bankVersion, 1));
+        Assertions.assertEquals(1.0, ((Number)evidence.findRawSimulationStatsPerScenario(
+                testUserId, licenseClass, bankVersion).get(0)[2]).doubleValue());
+        var unsupported = (java.util.Map<?, ?>) controller.createSimulationPlaylist(testUserId,
+                new com.dts.dts_learning_intelligence.controller.LearningIntelligenceController.CreateSimulationPlaylistRequest(
+                        "B1", 10, null)).getBody();
+        Assertions.assertEquals(0, unsupported.get("playlistSize"));
         // Kiem tra profile ky nang mo phong duoc cap nhat
         List<LearnerSkillProfile> profiles = profileRepo.findByUserIdAndLicenseClassAndBankVersionAndTaxonomyVersion(
                 testUserId, licenseClass, bankVersion, taxonomyVersion);

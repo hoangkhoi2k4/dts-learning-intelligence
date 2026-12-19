@@ -24,11 +24,20 @@ public interface LearningEvidenceRepository extends JpaRepository<LearningEviden
 
     long countBySessionId(UUID sessionId);
 
+    boolean existsByUserIdAndBankVersionAndSessionIdAndScenarioNumberAndActivityType(
+            UUID userId, String bankVersion, UUID sessionId, Integer scenarioNumber, String activityType);
+
     long countByUserIdAndLicenseClassAndBankVersionAndPracticeQuestionId(
             UUID userId, String licenseClass, String bankVersion, Integer practiceQuestionId);
 
     long countByUserIdAndLicenseClassAndBankVersionAndScenarioNumber(
             UUID userId, String licenseClass, String bankVersion, Integer scenarioNumber);
+
+    @Query("select count(e) from LearningEvidence e where e.userId=:user and e.licenseClass=:lic " +
+           "and e.bankVersion=:bank and e.scenarioNumber=:num and e.activityType='SIMULATION' " +
+           "and e.outcome in ('CORRECT','INCORRECT') and e.firstResponseMs is not null and e.score is not null")
+    long countedReactions(@Param("user") UUID user, @Param("lic") String lic,
+                          @Param("bank") String bank, @Param("num") Integer num);
 
     List<LearningEvidence> findByUserIdAndLicenseClassAndBankVersionOrderByOccurredAtDesc(
             UUID userId, String licenseClass, String bankVersion);
@@ -57,6 +66,9 @@ public interface LearningEvidenceRepository extends JpaRepository<LearningEviden
             "AND e.license_class = :licenseClass " +
             "AND e.bank_version = :bankVersion " +
             "AND sm.taxonomy_version = :taxonomyVersion " +
+            "AND (e.bank_version <> 'dts-simulation-120-mp4-v2' OR (sm.status='PUBLISHED' " +
+            "AND e.activity_type='SIMULATION' AND e.first_response_ms IS NOT NULL AND e.score IS NOT NULL " +
+            "AND sm.scenario_number=e.scenario_number)) " +
             "AND sm.primary_skill_code = :skillCode " +
             "AND e.outcome IN ('CORRECT', 'INCORRECT')", nativeQuery = true)
     List<LearningEvidence> findValidEvidencesBySkill(
@@ -76,9 +88,12 @@ public interface LearningEvidenceRepository extends JpaRepository<LearningEviden
 
     @Query(value = "SELECT scenario_number, MAX(occurred_at), AVG(COALESCE(earned_score, 0.0)) FROM learning_evidence " +
             "WHERE user_id = :userId AND license_class = :licenseClass " +
-            "AND scenario_number IS NOT NULL " +
+            "AND bank_version = :bankVersion AND activity_type='SIMULATION' " +
+            "AND outcome IN ('CORRECT','INCORRECT') AND first_response_ms IS NOT NULL " +
+            "AND score IS NOT NULL AND scenario_number IS NOT NULL " +
             "GROUP BY scenario_number", nativeQuery = true)
     List<Object[]> findRawSimulationStatsPerScenario(
             @Param("userId") UUID userId,
-            @Param("licenseClass") String licenseClass);
+            @Param("licenseClass") String licenseClass,
+            @Param("bankVersion") String bankVersion);
 }
